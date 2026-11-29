@@ -1,8 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611291611';
-import { backend } from './backend.js?v=202611291611';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611291631';
+import { backend } from './backend.js?v=202611291631';
+import { qrPath } from './qr.js?v=202611291631';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -21,6 +22,9 @@ function el(tag, props = {}, kids = []) {
 const isPreview = location.pathname === '/preview' || document.documentElement.hasAttribute('data-preview');
 const embedded = isPreview && window.parent !== window; // 嵌在編輯台裡：內容由編輯台直接傳進來，不向伺服器要
 let pushed = null;
+// 貴賓頁：不用登入，網址 # 後面是這一期的貴賓代碼（# 後面的內容不會送到伺服器的紀錄裡）
+const isGuest = document.documentElement.hasAttribute('data-guest');
+const guestToken = isGuest ? location.hash.slice(1) : '';
 const base = location.pathname;
 const MM = 96 / 25.4;                       // 1mm 等於幾個 CSS px
 const PHOTO_W = 186 * MM, PHOTO_H = 85 * MM; // 頁面內照片最大寬高（沿用 MVP 的 85mm 上限）
@@ -28,7 +32,7 @@ const PHOTO_W = 186 * MM, PHOTO_H = 85 * MM; // 頁面內照片最大寬高（�
 let issue, pages = [], pageMap = [], state = null, zoom = null; // zoom 為 null 代表「符合寬度」
 const sizes = new Map();                    // 圖片原始尺寸，用來在載入前就保留正確比例
 const byId = id => issue.sections.find(s => s.id === id);
-const href = st => base + buildSearch(st);
+const href = st => base + buildSearch(st) + location.hash; // 保留 # 後面的貴賓代碼
 const firstPage = sid => pageMap.find(p => p.sectionIds.includes(sid));
 
 // ---------- 圖片 ----------
@@ -191,9 +195,24 @@ function renderRead() {
     issueBand('h1'),
     chips.length && el('nav', { class: 'chips', id: 'chips', 'aria-label': '本期欄目' }, chips),
     el('div', { class: 'tools' }, [minus, plus]),
+    guestQr(),
     el('div', { class: 'pad' }, sections.length ? sections : [el('p', { text: issue.status === 'draft' ? '這一期還沒有內容。請在編輯台加入欄目，這裡會即時顯示。' : '本期尚無已核准的內容。' })]),
     masthead('footer'),
   ].filter(Boolean)));
+}
+// 貴賓 QR Code：社友把手機畫面給貴賓掃，貴賓不用登入就能看這一期（只有社友的閱讀頁拿得到代碼；貴賓頁自己不再顯示）
+function guestQr() {
+  if (!/^[0-9a-f]{32}$/.test(issue.guestToken || '')) return null;
+  const url = new URL('guest.html', location.href); url.hash = issue.guestToken;
+  let q;
+  try { q = qrPath(url.href); } catch { return null; }
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${q.size} ${q.size}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '本期社刊的貴賓 QR Code'); svg.setAttribute('shape-rendering', 'crispEdges');
+  const bg = document.createElementNS(NS, 'rect'); bg.setAttribute('width', q.size); bg.setAttribute('height', q.size); bg.setAttribute('fill', '#fff');
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('d', q.path); path.setAttribute('fill', '#000');
+  svg.append(bg, path);
+  return el('div', { class: 'guest-qr', id: 'guest-qr', 'data-url': url.href }, [svg, el('p', {}, [el('strong', { text: '貴賓請掃描' }), el('span', { text: '不用登入，就能用自己的手機閱讀本期社刊。' })])]);
 }
 function markChips() {
   for (const a of document.querySelectorAll('#chips a')) {
@@ -264,7 +283,7 @@ function go(target) { // target 是已解析過的狀態
 function fromUrl({ focus }) {
   state = resolveRoute(parseQuery(location.search), issue, pageMap);
   const canonical = buildSearch(state);
-  if (canonical !== location.search) history.replaceState(null, '', base + canonical); // 無效網址改回正確網址
+  if (canonical !== location.search) history.replaceState(null, '', href(state)); // 無效網址改回正確網址
   render({ focus });
 }
 
@@ -313,6 +332,7 @@ const currentZoom = () => parseFloat($('stage').style.getPropertyValue('--z')) |
 $('zoom-in').onclick = () => { zoom = Math.min(3, currentZoom() * 1.25); applyZoom(); };
 $('zoom-out').onclick = () => { zoom = Math.max(0.25, currentZoom() / 1.25); applyZoom(); };
 $('zoom-fit').onclick = () => { zoom = null; applyZoom(); };
+if (/\bLine\//i.test(navigator.userAgent)) $('print').hidden = true; // LINE 內建瀏覽器不支援列印，按了沒反應，所以不顯示
 $('print').onclick = () => {
   if (issue.status === 'draft' && !issue.reviewed) { $('notice').textContent = '內容尚未審核：請回編輯台勾選「我已核對內容、圖片及固定區域」後，再重新開啟預覽輸出。'; return; }
   print();
@@ -322,7 +342,7 @@ $('print').onclick = () => {
 // boot 可重複呼叫：編輯台修改內容後會通知預覽頁重新讀取，不必整頁重新載入。
 async function boot({ focus = false } = {}) {
   try {
-    issue = pushed ?? await backend.loadIssue({ preview: isPreview, path: base });
+    issue = pushed ?? await backend.loadIssue({ preview: isPreview, guest: isGuest ? guestToken : null, path: base });
     await Promise.all([issue.fixed.cover, issue.fixed.inner, issue.fixed.footer, ...Object.values(issue.assets).map(a => a.src)].map(preload));
     await document.fonts.ready; // 字型載入後再量測，分頁才準確
     layout();
@@ -343,6 +363,7 @@ async function boot({ focus = false } = {}) {
     for (const id of ['nav-menu', 'mode-topic', 'mode-magazine']) $(id).hidden = true;
     $('nav-home').href = '/';
     $('nav-home').textContent = '回編輯台';
+    $('nav-home').hidden = isGuest || embedded; // 貴賓與嵌入的閱讀頁沒有編輯台可回
     $('main').append(el('p', { class: 'fatal', role: 'alert', text: e.message }));
     document.documentElement.dataset.ready = 'error';
   }
@@ -352,7 +373,7 @@ async function boot({ focus = false } = {}) {
 if (isPreview) addEventListener('message', e => {
   if (e.origin !== location.origin || !e.data || typeof e.data !== 'object') return;
   const { type, search, issue: next } = e.data;
-  if (typeof search === 'string' && (type === 'rotary-issue' || type === 'rotary-goto')) history.replaceState(null, '', base + search);
+  if (typeof search === 'string' && (type === 'rotary-issue' || type === 'rotary-goto')) history.replaceState(null, '', base + search + location.hash);
   if (type === 'rotary-issue' && next && typeof next === 'object') { pushed = next; boot(); }
   else if (type === 'rotary-goto' && issue) fromUrl({ focus: false });
   else if (type === 'rotary-refresh' || type === 'rotary-goto') boot();

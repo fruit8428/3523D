@@ -74,3 +74,9 @@ revoke all on public.bulletin_ai_log from anon, authenticated;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('bulletin-assets', 'bulletin-assets', false, 2097152, array['image/jpeg', 'image/png'])
 on conflict (id) do update set public = false, file_size_limit = 2097152, allowed_mime_types = array['image/jpeg', 'image/png'];
+
+-- 貴賓代碼（2026-11-29）：社友的閱讀頁把它顯示成 QR Code，貴賓掃了不用登入就能看「那一期」已發行的社刊。
+-- 代碼是雲端小程式產生的 128 位元亂數；執秘取消發行後，代碼就讀不到東西。
+alter table public.bulletin_issues add column if not exists guest_token text;
+create unique index if not exists bulletin_issues_guest on public.bulletin_issues (guest_token) where guest_token is not null;
+

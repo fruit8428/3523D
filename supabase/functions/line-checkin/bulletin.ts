@@ -6,6 +6,8 @@
 //   - 社友（LINE）：lib.ts 先驗證 idToken 並查出綁定的社；只能讀「自己社」「已發行」的社刊。草稿永遠不會回傳給社友。
 //   - 發行＝把當下的內容另存一份（published_content）。發行後執秘再改，社友看到的仍是發行當時那一份，直到再次發行。
 //   - 圖片網址都是有期限的簽名網址（1 小時），不提供永久連結。
+//   - 貴賓（不用登入）：每一期有一個猜不到的貴賓代碼（guest_token，128 位元亂數）。社友的閱讀頁會顯示成 QR Code，貴賓掃了就能看這一期。
+//     使用者 2026-11-29 決定：貴賓看到的內容與社友相同、不設期限；執秘取消發行，貴賓連結就失效。貴賓拿不到代碼以外的任何東西（其他期、草稿都不行）。
 // deno-lint-ignore-file no-explicit-any
 type Any = any;
 export interface BulletinCtx {
@@ -240,7 +242,7 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
 
 // ---------- 社友（LINE，已驗證 idToken 並查出綁定的社）：只能讀自己社已發行的社刊 ----------
 export async function bulletinMember(action: string, body: Any, ctx: BulletinCtx, club: string): Promise<Any> {
-  const published = () => ctx.admin.from("bulletin_issues").select("id,club_name,issue_no,meeting_date,event_id,status,published_content,published_at,updated_at").eq("club_name", club).eq("status", "published");
+  const published = () => ctx.admin.from("bulletin_issues").select("*").eq("club_name", club).eq("status", "published");
 
   // 這幾場行程有沒有社刊（行事曆用來決定要不要顯示「社刊」）
   if (action === "bulletin_events") {
@@ -265,9 +267,35 @@ export async function bulletinMember(action: string, body: Any, ctx: BulletinCtx
     if (!it) ctx.fail("BULLETIN_NOT_FOUND");                   // 草稿、別社的、不存在的：回應完全相同
     const rows = (await assetRows(ctx, club, it.id)).concat(await assetRows(ctx, club, null));
     const settings = await clubRow(ctx, club);
-    return { ok: true, issue: readerView(club, it, it.published_content || {}, settings && settings.fixed, await signed(ctx, rows), "published") };
+    const issue = readerView(club, it, it.published_content || {}, settings && settings.fixed, await signed(ctx, rows), "published");
+    return { ok: true, issue: { ...issue, guestToken: await ensureGuestToken(ctx, it) } };      // 社友的閱讀頁用這個代碼畫貴賓 QR Code
   }
   return ctx.fail("BAD_REQUEST");
+}
+
+// ---------- 貴賓（不用登入）：只憑貴賓代碼讀「那一期」已發行的內容 ----------
+const TOKEN = /^[0-9a-f]{32}$/;
+// 第一次有社友開啟已發行的社刊時才產生代碼。資料表還沒有 guest_token 欄位（還沒重跑 bulletin.sql）就不提供，不影響社友閱讀
+async function ensureGuestToken(ctx: BulletinCtx, it: Any): Promise<string> {
+  if (TOKEN.test(String(it.guest_token || ""))) return it.guest_token;
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(16))).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const up = await ctx.admin.from("bulletin_issues").upsert({ ...it, guest_token: token }, { onConflict: "id" });
+  if (up.error) { console.error("貴賓代碼無法建立", String(up.error.message || "").slice(0, 80)); return ""; }
+  // 兩位社友同時第一次開啟時，以資料庫裡最後留下的那一個為準
+  const { data } = await ctx.admin.from("bulletin_issues").select("*").eq("id", it.id).maybeSingle();
+  return data && TOKEN.test(String(data.guest_token || "")) ? data.guest_token : "";
+}
+export async function bulletinGuest(body: Any, ctx: BulletinCtx): Promise<Any> {
+  const token = String((body && body.token) || "");
+  if (!TOKEN.test(token)) ctx.fail("BULLETIN_NOT_FOUND");
+  const { data, error } = await ctx.admin.from("bulletin_issues").select("*").eq("guest_token", token).eq("status", "published").limit(1);
+  if (error) ctx.fail("BULLETIN_NOT_FOUND");                  // 含「欄位還沒建立」：一律當作找不到
+  const it = (data || [])[0];
+  if (!it) ctx.fail("BULLETIN_NOT_FOUND");                    // 代碼不對、已取消發行：回應完全相同
+  const club = String(it.club_name);
+  const rows = (await assetRows(ctx, club, it.id)).concat(await assetRows(ctx, club, null));
+  const settings = await clubRow(ctx, club);
+  return { ok: true, issue: readerView(club, it, it.published_content || {}, settings && settings.fixed, await signed(ctx, rows), "published") };      // 不含貴賓代碼
 }
 
 // ---------- 行事曆後台（後台密碼）：逐社開放社刊與 AI 整理 ----------

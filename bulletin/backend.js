@@ -139,6 +139,18 @@ export const backend = {
 
   aiStatus: async () => ({ enabled: !!status.aiEnabled, limit: status.aiLimit || 0, used: status.aiUsed || 0 }),
   aiEdit: async () => { throw new Error('AI 整理尚未開放。'); },
-  // 閱讀頁在這裡只當作編輯台的預覽（內容由編輯台直接傳入），不會自己向雲端讀取
-  loadIssue: async () => { throw new Error('請從編輯台開啟預覽。'); },
+  // 閱讀頁：預覽與 LINE 閱讀的內容都由外層傳入，不會自己讀取；只有貴賓頁（guest＝網址 # 後面的代碼）會自己向雲端讀取。
+  // 貴賓頁不經過報名系統主頁，所以直接用地區設定（district-config.js 的 window.DISTRICT）呼叫雲端的 bulletin_guest（不需登入）。
+  async loadIssue({ guest } = {}) {
+    if (guest == null) throw new Error('請從編輯台或 LINE 開啟社刊。');
+    const D = window.DISTRICT || {};
+    if (!/^[0-9a-f]{32}$/.test(guest) || !D.supabaseUrl) throw new Error('這個連結不完整。請重新掃描 QR Code。');
+    let j;
+    try {
+      const r = await fetch(D.supabaseUrl + '/functions/v1/line-checkin', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: D.supabaseAnonKey || '', Authorization: 'Bearer ' + (D.supabaseAnonKey || '') }, body: JSON.stringify({ action: 'bulletin_guest', token: guest }) });
+      j = await r.json();
+    } catch { throw new Error('網路連線不穩，請稍後再試。'); }
+    if (!j || !j.ok || !j.issue) throw new Error(j && j.code === 'BULLETIN_NOT_FOUND' ? '這一期社刊目前無法閱讀，可能已經取消發行。' : '暫時無法讀取社刊，請稍後再試。');
+    return j.issue;
+  },
 };

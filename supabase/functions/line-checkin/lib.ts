@@ -13,7 +13,7 @@ import { handleDues } from "./dues.ts";
 import { photoAdmin, photoDesk } from "./portraits.ts";
 import { photoJobDone, photoJobs, photoMine } from "./photos.ts";
 import { handleGrants } from "./grants.ts";
-import { bulletinAdmin, bulletinDesk, bulletinMember } from "./bulletin.ts";
+import { bulletinAdmin, bulletinDesk, bulletinGuest, bulletinMember } from "./bulletin.ts";
 import { agendaReply, backupReminder, CalError, governorDigest, clubReminder, parseAgendaKeyword, handleAdmin as calAdmin, handleDesk as calDesk, handleMember as calMember } from "./calendar.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -448,6 +448,8 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
   }
 
   // ---------- 社刊 ----------
+  // 貴賓（不用登入、不用密碼）：只憑猜不到的貴賓代碼讀那一期已發行的社刊（社友閱讀頁上的 QR Code）。
+  if (action === "bulletin_guest") return await bulletinGuest(body, { admin: deps.admin, fail });
   // 執秘（社的登入密碼）：編輯草稿、上傳圖片、發行。只能動自己社的。逐社開放由 bulletin.ts 把關。
   if (action.startsWith("bulletin_desk_")) {
     const club = String(body.club || "");

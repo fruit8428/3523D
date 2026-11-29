@@ -159,3 +159,27 @@ ok("後台清單：各社的開放狀態、期數、已發行數", r.ok && r.clu
 const ctx = (now: string) => ({ admin: deps.admin, fail: (c: string) => { throw new Error(c); }, now: Date.parse(now) });
 T.bulletin_ai_log.push({ club_name: "北區社", used_at: "2026-10-31T15:59:59Z" }, { club_name: "北區社", used_at: "2026-10-31T16:00:00Z" }, { club_name: "北區社", used_at: "2026-11-20T03:00:00Z" }, { club_name: "松山社", used_at: "2026-11-20T03:00:00Z" });
 ok("AI 次數只算本月（台灣時間 11/1 00:00 起）且只算自己社", (await bulletinAiUsed(ctx("2026-11-29T05:00:00Z") as any, "北區社")) === 2 && (await bulletinAiUsed(ctx("2026-12-01T00:00:00Z") as any, "北區社")) === 0);
+
+// ---------- 貴賓（不用登入，憑 QR Code 裡的代碼）----------
+const guest = (token: any) => call({ action: "bulletin_guest", token });
+await admin("bulletin_admin_save", { club: "松山社", enabled: true });
+r = await desk("bulletin_desk_save", { issueNo: "1671", date: "2026-11-25", approved: true, content: { source: "貴賓看不到的原始訊息", sections: [sec({ body: "18:00 貴賓也看得到的程序" })] } });
+const GID = r.issue.id;
+ok("草稿：社友讀不到，也就沒有貴賓代碼", (await line("bulletin_read", { id: GID })).code === "BULLETIN_NOT_FOUND" && !T.bulletin_issues.find((x) => x.id === GID).guest_token);
+await desk("bulletin_desk_publish", { id: GID });
+r = await line("bulletin_read", { id: GID });
+const TOK = r.issue && r.issue.guestToken;
+ok("社友開啟已發行的社刊：拿到 32 碼的貴賓代碼", r.ok && /^[0-9a-f]{32}$/.test(TOK));
+ok("再開一次：代碼不變（QR Code 不會每次不同）", (await line("bulletin_read", { id: GID })).issue.guestToken === TOK);
+r = await guest(TOK);
+ok("貴賓憑代碼讀到這一期：內容與社友相同；不含原始訊息，也不含貴賓代碼本身", r.ok && r.issue.issueNo === "1671" && r.issue.clubName === "松山社" && r.issue.sections[0].body.includes("貴賓也看得到") && r.issue.status === "published" && !J(r).includes("原始訊息") && !J(r).includes(TOK) && !("guestToken" in r.issue));
+ok("代碼不對、格式不對、沒給：一律找不到", (await guest("0".repeat(32))).code === "BULLETIN_NOT_FOUND" && (await guest(TOK.slice(0, 31))).code === "BULLETIN_NOT_FOUND" && (await guest(TOK + "'")).code === "BULLETIN_NOT_FOUND" && (await guest(undefined)).code === "BULLETIN_NOT_FOUND" && (await guest({ $ne: "" })).code === "BULLETIN_NOT_FOUND");
+ok("貴賓代碼不能拿來做別的事（讀別期、當執秘、當社友）", (await call({ action: "bulletin_desk_get", id: GID, token: TOK })).code === "CLUB_AUTH_FAILED" && (await call({ action: "bulletin_read", id: GID, token: TOK })).code === "LINE_TOKEN_INVALID" && (await call({ action: "bulletin_list", token: TOK })).code === "LINE_TOKEN_INVALID");
+await desk("bulletin_desk_save", { id: GID, issueNo: "1671", date: "2026-11-25", content: { sections: [sec({ body: "發行後才改、還沒重新發行的內容" })] } });
+ok("發行後執秘再改：貴賓看到的仍是發行當時那一份", !J(await guest(TOK)).includes("還沒重新發行"));
+await desk("bulletin_desk_unpublish", { id: GID });
+ok("取消發行：貴賓連結立刻失效", (await guest(TOK)).code === "BULLETIN_NOT_FOUND");
+await desk("bulletin_desk_save", { id: GID, issueNo: "1671", date: "2026-11-25", approved: true, content: { sections: [sec()] } });
+await desk("bulletin_desk_publish", { id: GID });
+ok("重新發行：同一個 QR Code 又可以用了", (await guest(TOK)).ok === true && (await line("bulletin_read", { id: GID })).issue.guestToken === TOK);
+

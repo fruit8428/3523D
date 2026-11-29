@@ -76,6 +76,12 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 .tools{display:flex;justify-content:flex-end;gap:.25rem;padding:.5rem .6rem 0}
 .tools .ctl{border-color:var(--rule)}
 .tools+.pad{padding-top:.5rem}
+/* 貴賓 QR Code：放在文字大小按鈕下面，社友把畫面給貴賓掃 */
+.guest-qr{display:flex;align-items:center;gap:.9rem;margin:.5rem 1.125rem 0;padding:.6rem .75rem;background:var(--panel)}
+.guest-qr svg{flex:none;width:7.5rem;height:7.5rem;background:#fff}
+.guest-qr p{margin:0;font-size:.9rem;line-height:1.6}
+.guest-qr strong{display:block;font-size:1.05rem}
+.guest-qr+.pad{padding-top:.75rem}
 .topic-nav{display:flex;flex-wrap:wrap;gap:.5rem;padding:0 1rem 1.25rem}
 .topic-nav .ctl{border-color:var(--ink);white-space:normal;padding:.5rem .75rem}
 
@@ -196,7 +202,7 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 @page{size:A4;margin:0}
 @media print{
   html,body{background:var(--paper)}
-  .bar,.skip,#notice,#loading,#view-read,.mag-tools,dialog{display:none!important}
+  .bar,.skip,#notice,#loading,#view-read,.mag-tools,dialog,.guest-qr{display:none!important}
   main{padding:0}
   #view-magazine,#view-magazine.parked{display:block!important;position:static;visibility:visible}
   #stage{overflow:visible;--z:1!important}
