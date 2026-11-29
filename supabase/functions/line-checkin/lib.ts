@@ -13,6 +13,7 @@ import { handleDues } from "./dues.ts";
 import { photoAdmin, photoDesk } from "./portraits.ts";
 import { photoJobDone, photoJobs, photoMine } from "./photos.ts";
 import { handleGrants } from "./grants.ts";
+import { bulletinAdmin, bulletinDesk, bulletinMember } from "./bulletin.ts";
 import { agendaReply, backupReminder, CalError, governorDigest, clubReminder, parseAgendaKeyword, handleAdmin as calAdmin, handleDesk as calDesk, handleMember as calMember } from "./calendar.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -446,6 +447,22 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
     return await photoAdmin(action, body, photoCtx(deps), names);
   }
 
+  // ---------- 社刊 ----------
+  // 執秘（社的登入密碼）：編輯草稿、上傳圖片、發行。只能動自己社的。逐社開放由 bulletin.ts 把關。
+  if (action.startsWith("bulletin_desk_")) {
+    const club = String(body.club || "");
+    const state = await loadState(deps, true);
+    checkClubPassword(deps, state, club, body.clubPassword);
+    return await bulletinDesk(action, body, { admin: deps.admin, fail }, club);
+  }
+  // 行事曆後台（後台密碼）：逐社開放社刊與 AI 整理，預設全部關閉。
+  if (action.startsWith("bulletin_admin_")) {
+    if (!deps.calendarAdminPassword) fail("CAL_ADMIN_DISABLED");
+    if (String(body.adminPassword || "") !== deps.calendarAdminPassword) { await sleep(1000); fail("CAL_ADMIN_AUTH_FAILED"); }
+    const names = ((await loadState(deps, false)).divisionsData || []).flatMap((d: Any) => (d.clubs || []).map((c: Any) => String(c.name)));
+    return await bulletinAdmin(action, body, { admin: deps.admin, fail }, names);
+  }
+
   // 運算程式（GitHub）比對完成後呼叫：通知系統管理者去按「發送通知」。用排程密碼（calendar_settings.cron_secret）把關
   if (action === "photo_job_done") {
     const { data, error } = await deps.admin.from("calendar_settings").select("value").eq("key", "cron_secret").maybeSingle();
@@ -552,6 +569,12 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
     } catch (e) { if (e instanceof CalError) fail(e.code); throw e; }
   }
   const user = await deps.verify(String((body && body.idToken) || ""));
+  // 社刊（社友在 LINE 閱讀）：只能讀自己綁定的那一社、已發行的社刊。執秘與後台的動作在上面已經處理完，不會走到這裡
+  if (action.startsWith("bulletin_")) {
+    const b = await getBinding(deps, user.sub);
+    if (!b) fail("NOT_BOUND");
+    return await bulletinMember(action, body, { admin: deps.admin, fail }, b!.club);
+  }
   if (action.startsWith("cal_")) {
     try {
       const b = await getBinding(deps, user.sub);
