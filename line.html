@@ -118,8 +118,9 @@
 
     <div id="toast" class="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm font-bold text-white bg-slate-900 opacity-0 pointer-events-none transition-opacity duration-300 max-w-[92vw] text-center"></div>
 
-    <script src="./calendar.js?v=20261126"></script>
+    <script src="./calendar.js?v=20261129"></script>
     <script src="./my-photos.js?v=20261122c"></script>
+    <script src="./bulletin-line.js?v=20261129"></script>
     <script>
         // ================= 基本設定 =================
         const D = window.DISTRICT || {};
@@ -360,9 +361,10 @@
             divisions = r.divisions || [];
             eventInfo = r.event || null;
             if (eventInfo && eventInfo.title) $('hdTitle').textContent = eventInfo.title + ' 報到';
-            if (!binding) return showBind(page === 'calendar' ? '請先綁定身分，才能使用行事曆。' : page === 'photos' ? '請先綁定身分，才能看您的活動照片。' : '');
+            if (!binding) return showBind(page === 'calendar' ? '請先綁定身分，才能使用行事曆。' : page === 'bulletin' ? '請先綁定身分，才能閱讀貴社的社刊。' : page === 'photos' ? '請先綁定身分，才能看您的活動照片。' : '');
             if (page === 'calendar') return calendarStart();
             if (page === 'photos') return photosStart();
+            if (page === 'bulletin') return bulletinStart();      // 社刊（bulletin-line.js）：底下放行事曆，上面蓋社刊
             renderIdCard();
             if (eventInfo) return renderEvent();
             $('homePhotosBtn').classList.toggle('hidden', !D.photoEnabled);      // 地區有開「活動照片找人」才顯示入口
@@ -382,6 +384,7 @@
             page = new URLSearchParams(location.search).get('p') || '';
             if (page === 'calendar') $('hdTitle').textContent = '扶輪行事曆';
             if (page === 'photos') $('hdTitle').textContent = '我的活動照片';
+            if (page === 'bulletin') $('hdTitle').textContent = '扶輪行事曆';
             if (!liff.isLoggedIn()) {   // 用一般瀏覽器開啟時要先登入 LINE；在 LINE 裡開啟會自動登入
                 $('loadingText').textContent = '前往 LINE 登入…';
                 liff.login({ redirectUri: location.href });

@@ -314,6 +314,7 @@ function calOpenDetail(id) {
                 </div>
             </div>
         </div>
+        ${e.layer === 'club' && !cancelled && typeof bllFill === 'function' ? '<div id="calBulletin"></div>' : ''}
         ${hasReg ? '<div id="calReg" class="mt-4"></div>' : ''}
         ${calStatCan(e.registrationKey) && e.layer !== 'private' ? '<div id="calStatOne" class="mt-4"></div>' : ''}
         ${e.withGov && !calGov ? '<div class="mt-3 text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-3 py-2.5">🤝 這筆行程與總監同步：總監的行事曆上也有，您或總監修改、取消、刪除，兩邊會一起變。</div>' : ''}
@@ -330,6 +331,7 @@ function calOpenDetail(id) {
         </div>` : ''}`);
     if (hasReg) calLoadReg(e.id);
     if ($('calStatOne')) calLoadStatOne(e);
+    if ($('calBulletin')) bllFill(e.id);      // 這場社內行程有已發行的社刊，才會出現「📰 看本期社刊」（bulletin-line.js）
 }
 // ---------- 社內報名狀況、我要參加 ----------
 // 行程有對應報名活動時：顯示「本社」誰已報名（別社的人看不到）；社友按「我要報名」＝直接寫進貴社的報名表並送出，
