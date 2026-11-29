@@ -8,6 +8,7 @@
 html{-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:var(--paper);color:var(--ink);font:100%/1.7 var(--sans);overflow-wrap:anywhere}
 img{max-width:100%;height:auto}
+[hidden]{display:none!important} /* 按鈕類有自己的 display 設定，沒有這一行的話 hidden 屬性會被蓋掉、畫面上仍看得到 */
 a{color:inherit}
 :focus-visible{outline:3px solid #b3400f;outline-offset:2px}
 .skip{position:absolute;left:-999px;top:0;background:#fff;padding:.75rem 1rem;z-index:30}

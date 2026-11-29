@@ -1,9 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611291631';
-import { backend } from './backend.js?v=202611291631';
-import { qrPath } from './qr.js?v=202611291631';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611292019';
+import { backend } from './backend.js?v=202611292019';
+import { qrPath } from './qr.js?v=202611292019';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -332,7 +332,6 @@ const currentZoom = () => parseFloat($('stage').style.getPropertyValue('--z')) |
 $('zoom-in').onclick = () => { zoom = Math.min(3, currentZoom() * 1.25); applyZoom(); };
 $('zoom-out').onclick = () => { zoom = Math.max(0.25, currentZoom() / 1.25); applyZoom(); };
 $('zoom-fit').onclick = () => { zoom = null; applyZoom(); };
-if (/\bLine\//i.test(navigator.userAgent)) $('print').hidden = true; // LINE 內建瀏覽器不支援列印，按了沒反應，所以不顯示
 $('print').onclick = () => {
   if (issue.status === 'draft' && !issue.reviewed) { $('notice').textContent = '內容尚未審核：請回編輯台勾選「我已核對內容、圖片及固定區域」後，再重新開啟預覽輸出。'; return; }
   print();
@@ -347,6 +346,8 @@ async function boot({ focus = false } = {}) {
     await document.fonts.ready; // 字型載入後再量測，分頁才準確
     layout();
     renderRead();
+    // 「列印／另存 PDF」只留給執秘在編輯台輸出用。社友在 LINE 的閱讀頁與貴賓頁都不顯示（LINE 內建瀏覽器不支援列印；使用者 2026-11-29 決定取消）
+    $('print').hidden = isGuest || (embedded && issue.status !== 'draft') || /\bLine\//i.test(navigator.userAgent);
     $('loading')?.remove();
     document.querySelector('.fatal')?.remove();
     for (const id of ['nav-menu', 'mode-topic', 'mode-magazine']) $(id).hidden = false;
