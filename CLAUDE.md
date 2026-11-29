@@ -236,11 +236,11 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 - **照片顯示用 Google 網頁的網址，不是官方 API**（2026-11-22 用攝影師的公開資料夾實測可用，但 Google 改版可能失效）：縮圖／大圖 `https://drive.google.com/thumbnail?id=<file>&sz=w400|w1600`、原圖 `…/thumbnail?id=<file>&sz=s0`（直接顯示）或 `https://drive.google.com/uc?export=download&id=<file>`（下載檔案）。**手機存原圖的做法**（使用者 2026-11-22 回報「下載的照片畫質很差」後改的）：放大檢視為了快只載 1600 的圖，長按存下來就是縮小版；所以手機上的按鈕是「載入原圖」（`mypDownload()` 把畫面上的圖換成 `sz=s0` 的原圖，再提示長按儲存；`mypOpenOutside()` 是長按沒反應時改用外部瀏覽器開啟），電腦才是直接下載。`mypIsMobile()` 判斷。臉部特寫＝`mypCrop()` 用 `face` 比例把大圖移到只露出那張臉。檔案代號先過 `mypOk()` 才組網址。
 - 測試：`deno run --no-check --node-modules-dir=none -A supabase/tests/photo_jobs.ts`（40 項，假資料庫、假 LINE、假 GitHub）、`node check_photo_jobs.js`（需 8000 埠，38 項）。**尚未有真實比對結果跑過整個流程**（運算程式還沒寫）。
 
-### 社刊（2026-11-29，階段 1～3；規格在社刊專案 `/Users/fruit/Documents/AI Agent/扶輪社刊/rotary-agent/docs/INTEGRATION_PLAN.md`）
+### 社刊（2026-11-29，階段 1～3 與 4A；規格在社刊專案 `/Users/fruit/Documents/AI Agent/扶輪社刊/rotary-agent/docs/INTEGRATION_PLAN.md`）
 
-各社執秘每週編輯、發行社刊；社友在 LINE 行事曆的社內行程上閱讀（AI 整理與後台逐社開放的畫面是階段 4，尚未做）。**社刊含出席、財務等社內資料，絕不可進 `app_storage`**；`bulletin-desk.js` 的任何操作都不呼叫 `saveToStorage()`。
+各社執秘每週編輯、發行社刊；社友在 LINE 行事曆的社內行程上閱讀（AI 整理是階段 4B，尚未做）。**社刊含出席、財務等社內資料，絕不可進 `app_storage`**；`bulletin-desk.js` 的任何操作都不呼叫 `saveToStorage()`。
 
-- **開放**：地區設定檔 `bulletinEnabled`（3521 開、3523 目前關）＋雲端 `bulletin_clubs.enabled` 逐社開放，預設全關。後台畫面還沒做，目前要開放一個社只能在 SQL Editor 新增／修改 `bulletin_clubs` 那一列，或呼叫 `bulletin_admin_save`（行事曆後台密碼）。
+- **開放**：地區設定檔 `bulletinEnabled`（3521 開、3523 目前關）＋雲端 `bulletin_clubs.enabled` 逐社開放，預設全關。由行事曆後台「⑧ 社刊（允許使用的社）」逐社開關（`admin-calendar.html` 的 `#buSection`、`bu*` 函式，地區設定檔有開才顯示這一區）：開／關社刊、開／關 AI 整理、AI 每月次數上限；關閉＝`enabled=false`（不刪列，刊頭設定與內容保留，AI 一併關閉，已發行的社刊社友仍看得到）。離線檢查在社刊專案 `node scripts/check-admin-bulletin.mjs`。
 - **資料**（`supabase/sql/bulletin.sql`，可重複執行）：`bulletin_clubs`（開放、AI 開關與每月上限、固定刊頭頁尾）、`bulletin_issues`（每社每期；`content`＝編輯中、`published_content`＝發行當下另存的一份）、`bulletin_assets`、`bulletin_ai_log`；不公開的儲存空間 `bulletin-assets`。四張表 RLS 開、無 policy，前端讀不到。
 - **雲端**（`bulletin.ts`，在 `lib.ts` 以前綴轉送）：`bulletin_desk_*`＝執秘（社密碼＋該社已開放，只能動自己社的）；`bulletin_admin_*`＝行事曆後台密碼；其餘 `bulletin_*`＝社友（LINE idToken＋綁定的社，只能讀自己社已發行的；放在 `deps.verify` 之後、`cal_` 之前）。發行要先 `approved`；發行後執秘再改，社友看到的仍是 `published_content`。圖片網址都是簽名網址（執秘 6 小時、社友 1 小時）。測試 `supabase/tests/bulletin.ts`。
 - **畫面**：`bulletin-desk.js`（全域 `bl*`）：`#bulletinDeskBtn`（`blRefreshButton()` 由 `updateRolePermissionsUI()` 呼叫、同一社 5 分鐘只問一次）→ 視窗 `#bulletinDeskOverlay`，裡面用 iframe 開 `bulletin/editor.html`。**社密碼不傳進 iframe**：編輯台呼叫 `window.parent.blBridge.api(action, extra)`，由主頁用 `lineBindingsApi` 代呼叫；橋只放行 `bulletin_desk_*` 與 `cal_desk_list`，會拿掉 extra 裡的 `club`／`clubPassword`／`adminPassword`，而且開著編輯台時若 `selectedClubName` 變了（最高管理員換社）一律回 `BULLETIN_CLUB_CHANGED`。關閉時先送 `bulletin-flush` 等編輯台存好（最多 4 秒）。

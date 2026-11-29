@@ -135,6 +135,18 @@
             </div>
         </section>
 
+        <section id="buSection" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <h2 class="font-black text-lg">⑧ 社刊（允許使用的社）</h2>
+            <p class="text-sm text-slate-600 mt-1 leading-relaxed">開放後，該社的執秘登入報名系統會看到「📰 社刊」，可以編輯、發行每週社刊；社友在 LINE 行事曆的社內行程上閱讀。<b>預設全部關閉</b>。<b>AI 整理</b>（把執秘貼上的 LINE 訊息自動分到各欄目）每用一次都有費用，所以另外逐社開放，並可設定每月次數上限。關閉某一社後，該社執秘不能再編輯，<b>已發行的社刊社友仍然看得到</b>；內容與設定都會保留，重新開放就能接著用。</p>
+            <div id="buList" class="mt-3"><span class="text-sm text-slate-500">讀取中…</span></div>
+            <div class="mt-4 text-sm font-bold">開放新的社</div>
+            <div class="mt-2 flex flex-wrap gap-2">
+                <select id="buClub" class="min-w-0 flex-1 border border-slate-300 rounded-lg px-3 py-2.5 text-base"></select>
+                <button type="button" id="buAdd" onclick="buAdd()" class="bg-blue-700 text-white font-bold rounded-lg px-4 py-2.5">開放社刊</button>
+            </div>
+            <div id="buMsg" class="mt-2 text-sm font-bold"></div>
+        </section>
+
         <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
             <h2 class="font-black text-lg">⑤ 活動類型</h2>
             <p class="text-sm text-slate-600 mt-1">刪除某個類型後，使用它的行程會變成「未分類」。</p>
@@ -194,6 +206,7 @@
         if (!cpLoaded) cpLoad(); else cpRender();
         if (!phLoaded) phLoad(); else phRender();
         if (!pjLoaded) pjLoad();
+        if (D.bulletinEnabled) { $('buSection').classList.remove('hidden'); if (!buLoaded) buLoad(); else buRender(); }   // 社刊：地區設定檔有開才顯示這一區
         $('roleList').innerHTML = state.roles.length ? `<table class="w-full text-sm"><thead><tr class="text-left text-slate-500 border-b"><th class="py-2">姓名</th><th>所屬社</th><th>角色</th><th>管理範圍</th><th></th></tr></thead><tbody>${state.roles.map(r => `<tr class="border-b border-slate-100"><td class="py-2 font-bold">${E(r.name)}${r.nickname ? `<span class="ml-1 font-normal text-slate-500">${E(r.nickname)}</span>` : ''}</td><td>${E(clubLabel(r.club))}</td><td>${E(ROLE_NAME[r.role] || r.role)}</td><td>${E(r.role === 'club_editor' ? clubLabel(r.managedClub) : r.role === 'district_editor' ? '全地區' : '')}</td><td class="text-right"><button type="button" onclick="revoke(${Number(r.id)})" class="text-rose-700 font-bold">移除</button></td></tr>`).join('')}</tbody></table>` : '<div class="text-slate-500 text-sm">還沒有指定任何管理者。</div>';
         $('noEditorCount').textContent = state.clubsWithoutEditor.length;
         // 依分區分組，社名前面加社代號，方便對照找人
@@ -455,6 +468,69 @@
         const club = (window.__phClubs || [])[i]; if (!club) return;
         if (!confirm(`要關閉「${club}」嗎？\n\n關閉後不能再上傳，已上傳的大頭照會保留但不再使用；執秘仍可刪除。`)) return;
         await phSave(club, false, `已關閉：${club}`);
+    }
+
+    // ---------- ⑧ 社刊：逐社開放社刊與 AI 整理（預設關閉） ----------
+    // bu＝雲端 bulletin_clubs 的每一列（開過的社都會留著，關閉只是 enabled=false，設定與內容不刪）
+    let bu = [], buLoaded = false;
+    const BU_LIMITS = [0, 4, 8, 12, 16, 20, 30, 50];
+    function buErr(code) { return code === 'BULLETIN_TABLE_MISSING' ? '資料表還沒建立：請先在 Supabase 執行 supabase/sql/bulletin.sql。' : errText(code); }
+    function buSay(text, bad) { const m = $('buMsg'); m.className = 'mt-2 text-sm font-bold ' + (bad ? 'text-rose-700' : 'text-emerald-700'); m.textContent = text || ''; }
+    function buRender() {
+        const rows = bu.slice().sort((a, b) => (b.enabled - a.enabled) || clubLabel(a.club).localeCompare(clubLabel(b.club)));
+        window.__buClubs = rows.map(c => c.club);
+        $('buList').innerHTML = rows.length ? `<div class="border border-slate-200 rounded-lg divide-y divide-slate-100">${rows.map((c, i) => {
+            const limits = BU_LIMITS.includes(c.aiLimit) ? BU_LIMITS : BU_LIMITS.concat(c.aiLimit).sort((x, y) => x - y);
+            return `<div class="px-3 py-2.5 ${c.enabled ? '' : 'bg-slate-50'}">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="font-bold flex-1 min-w-0 ${c.enabled ? '' : 'text-slate-500'}">${E(clubLabel(c.club))}</span>
+                <span class="text-sm ${c.enabled ? 'text-emerald-700 font-bold' : 'text-slate-500'}">${c.enabled ? '✅ 社刊開放中' : '已關閉'}</span>
+                <span class="text-sm text-slate-600">共 ${Number(c.issues) || 0} 期・已發行 ${Number(c.published) || 0} 期</span>
+                <button type="button" onclick="buToggle(${i})" class="${c.enabled ? 'text-rose-700' : 'text-blue-700'} font-bold text-sm px-2">${c.enabled ? '關閉' : '重新開放'}</button>
+            </div>
+            ${c.enabled ? `<div class="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+                <span class="${c.aiEnabled ? 'text-emerald-700 font-bold' : 'text-slate-500'}">${c.aiEnabled ? '🤖 AI 整理開放中' : 'AI 整理未開放'}</span>
+                <button type="button" onclick="buAi(${i})" class="${c.aiEnabled ? 'text-rose-700' : 'text-blue-700'} font-bold px-2">${c.aiEnabled ? '關閉 AI' : '開放 AI'}</button>
+                ${c.aiEnabled ? `<label class="flex items-center gap-1 text-slate-600">每月上限<select onchange="buLimit(${i}, this.value)" class="border border-slate-300 rounded-md px-2 py-1">${limits.map(n => `<option value="${n}"${n === c.aiLimit ? ' selected' : ''}>${n} 次</option>`).join('')}</select></label>
+                <span class="text-slate-600">本月已用 ${Number(c.aiUsed) || 0} 次</span>` : ''}
+            </div>` : ''}
+        </div>`; }).join('')}</div>` : '<div class="text-sm text-slate-500">目前沒有開放任何一社。</div>';
+        const known = new Set(bu.map(c => c.club)), groups = [];
+        (state && state.clubInfos || []).forEach(c => { if (known.has(c.name)) return; let g = groups.find(x => x.division === c.division); if (!g) { g = { division: c.division, clubs: [] }; groups.push(g); } g.clubs.push(c); });
+        $('buClub').innerHTML = '<option value="">— 請選擇社 —</option>' + groups.map(g => `<optgroup label="${E(g.division)}">${g.clubs.map(c => `<option value="${E(c.name)}">${E(c.code ? c.code + ' ' : '')}${E(c.name)}</option>`).join('')}</optgroup>`).join('');
+    }
+    async function buLoad() {
+        const r = await api('bulletin_admin_get');
+        if (!r.ok) { $('buList').innerHTML = `<div class="text-sm font-bold text-rose-700">${E(buErr(r.code))}</div>`; return; }
+        buLoaded = true; bu = r.clubs || []; buRender();
+    }
+    async function buSave(club, patch, okText) {
+        const r = await api('bulletin_admin_save', Object.assign({ club: club }, patch));
+        if (!r.ok) { buSay(buErr(r.code), true); buRender(); return; }
+        buLoaded = true; bu = r.clubs || []; buRender(); buSay(okText);
+    }
+    const buOf = i => bu.find(c => c.club === (window.__buClubs || [])[i]);
+    async function buAdd() {
+        const club = $('buClub').value;
+        if (!club) { buSay('請先選擇要開放的社。', true); return; }
+        if (!confirm(`要開放「${club}」使用社刊嗎？\n\n開放後，該社執秘登入報名系統會看到「📰 社刊」。AI 整理不會一起開放，需要的話之後再另外開。`)) return;
+        await buSave(club, { enabled: true }, `已開放社刊：${club}`);
+    }
+    async function buToggle(i) {
+        const c = buOf(i); if (!c) return;
+        if (c.enabled) {
+            if (!confirm(`要關閉「${c.club}」的社刊嗎？\n\n關閉後該社執秘不能再編輯或發行，AI 整理也會一併關閉。已發行的社刊社友仍然看得到；內容與刊頭設定都會保留。`)) return;
+            await buSave(c.club, { enabled: false }, `已關閉社刊：${c.club}`);
+        } else await buSave(c.club, { enabled: true }, `已重新開放社刊：${c.club}`);
+    }
+    async function buAi(i) {
+        const c = buOf(i); if (!c) return;
+        if (!c.aiEnabled && !confirm(`要開放「${c.club}」使用 AI 整理嗎？\n\n每用一次都會產生 AI 費用。目前每月上限是 ${c.aiLimit} 次，開放後可以再調整。`)) return;
+        await buSave(c.club, { aiEnabled: !c.aiEnabled }, `${c.aiEnabled ? '已關閉' : '已開放'} AI 整理：${c.club}`);
+    }
+    async function buLimit(i, value) {
+        const c = buOf(i), n = Number(value); if (!c || !Number.isFinite(n)) return;
+        await buSave(c.club, { aiLimit: n }, `${c.club} 的 AI 整理每月上限改為 ${n} 次`);
     }
 
     // ---------- ⑦ 地區活動的照片：貼連結 → 自動比對 → 按「發送通知」 ----------

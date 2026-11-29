@@ -303,7 +303,7 @@ supabase functions deploy fetch-bank-mail --no-verify-jwt
 
 ## 社刊（執秘每週編輯、發行；建置中）
 
-> 目前只在 3521 展示站開放測試；3523 尚未開放。後台逐社開放的畫面、AI 整理還沒完成。
+> 目前只在 3521 展示站開放測試；3523 尚未開放。AI 整理還沒完成。
 
 **社友怎麼看**：在 LINE 的扶輪行事曆點開本社那場行程，若執秘已發行並對應到這場行程，會看到「📰 看本期社刊」，點進去就是手機滿版的社刊（可切換成 A4 雜誌）。只有已綁定 LINE 的本社社友看得到。
 
@@ -319,12 +319,15 @@ supabase functions deploy fetch-bank-mail --no-verify-jwt
 
 ### 社刊資料表設定（每個地區的資料庫只需做一次）
 
-在 Supabase 的 SQL Editor 執行 `supabase/sql/bulletin.sql`（可重複執行），再重新部署雲端小程式 `line-checkin`。開放某個社使用：目前要在 SQL Editor 執行
+在 Supabase 的 SQL Editor 執行 `supabase/sql/bulletin.sql`（可重複執行），再重新部署雲端小程式 `line-checkin`，並在地區設定檔把 `bulletinEnabled` 設為 `true`。
 
-```sql
-insert into public.bulletin_clubs (club_name, enabled) values ('某某扶輪社', true)
-on conflict (club_name) do update set enabled = true, updated_at = now();
-```
+### 開放某個社使用社刊（系統管理者）
+
+行事曆後台「⑧ 社刊（允許使用的社）」：
+
+- **開放社刊**：在「開放新的社」選一個社按「開放社刊」。該社執秘登入後就會看到「📰 社刊」。
+- **AI 整理**：另外逐社開放（每用一次都有費用），並可設定每月次數上限。預設不開。
+- **關閉**：該社執秘不能再編輯或發行，AI 整理一併關閉；已發行的社刊社友仍然看得到，內容與刊頭設定都會保留，按「重新開放」就能接著用。
 
 ## 全球獎助金查詢（找國際合作計畫）
 
