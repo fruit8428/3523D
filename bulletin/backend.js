@@ -24,6 +24,19 @@ const ERR = {
   BULLETIN_TOO_MANY_PHOTOS: '這一期的照片已達 60 張上限。',
   BULLETIN_NOT_APPROVED: '請先勾選「我已核對內容、照片及刊頭頁尾」再發行。',
   BULLETIN_INCOMPLETE: '發行前需要有例會日期，以及至少一個欄目。',
+  BULLETIN_AI_OFF: '貴社尚未開放 AI 整理，請洽地區系統管理者。您貼的資料還在，可以改用「我自己分類」。',
+  BULLETIN_AI_NOT_CONFIGURED: '這個地區尚未設定 AI 整理（缺少 AI 金鑰），請洽地區系統管理者。',
+  BULLETIN_AI_LIMIT: '貴社本月的 AI 整理次數已經用完。可以改用「我自己分類」，或請地區系統管理者調整上限。',
+  BULLETIN_AI_NO_SOURCE: '請先把 LINE 訊息貼到框裡。',
+  BULLETIN_AI_SOURCE_TOO_LONG: '貼上的內容超過六萬字，AI 一次處理不了。請分成幾段、或只貼這一期需要的部分。',
+  BULLETIN_AI_BUSY: 'AI 服務目前忙碌中，這次沒有計入次數，請稍後再試。',
+  BULLETIN_AI_AUTH: 'AI 金鑰無效或已失效，請洽地區系統管理者。這次沒有計入次數。',
+  BULLETIN_AI_MODEL: 'AI 模型設定有誤，請洽地區系統管理者。這次沒有計入次數。',
+  BULLETIN_AI_TIMEOUT: 'AI 整理逾時沒有完成（內容可能太長）。這次已計入次數。可以把內容分段再試，或改用「我自己分類」。',
+  BULLETIN_AI_TOO_LONG: '內容太長，AI 沒辦法一次整理完。這次已計入次數。請分段再試，或改用「我自己分類」。',
+  BULLETIN_AI_REFUSED: 'AI 沒有處理這段內容。這次已計入次數。請改用「我自己分類」。',
+  BULLETIN_AI_BAD_OUTPUT: 'AI 回傳的結果無法使用。這次已計入次數。請再試一次，或改用「我自己分類」。',
+  BULLETIN_AI_FAILED: 'AI 整理沒有成功，這次沒有計入次數。請稍後再試，或改用「我自己分類」。',
   LINE_NOT_CONFIGURED: '雲端小程式尚未啟用。',
   NETWORK: '網路連線不穩，請稍後再試。',
 };
@@ -137,8 +150,14 @@ export const backend = {
     } catch { return []; }
   },
 
-  aiStatus: async () => ({ enabled: !!status.aiEnabled, limit: status.aiLimit || 0, used: status.aiUsed || 0 }),
-  aiEdit: async () => { throw new Error('AI 整理尚未開放。'); },
+  // AI 整理：enabled＝本社已開放且地區已設定金鑰；limit／used＝本月上限與已用次數
+  aiStatus: async () => ({ enabled: !!status.aiReady, limit: status.aiLimit || 0, used: status.aiUsed || 0,
+    note: status.aiEnabled && !status.aiReady ? '貴社已開放 AI 整理，但這個地區尚未設定 AI 金鑰，請洽地區系統管理者。' : '' }),
+  async aiEdit(source) {
+    const r = await api('bulletin_desk_ai', { source });       // 雲端只回傳草稿，不會自己存檔
+    status = { ...status, aiUsed: r.aiUsed, aiLimit: r.aiLimit };
+    return { sections: r.sections, warnings: r.warnings };
+  },
   // 閱讀頁：預覽與 LINE 閱讀的內容都由外層傳入，不會自己讀取；只有貴賓頁（guest＝網址 # 後面的代碼）會自己向雲端讀取。
   // 貴賓頁不經過報名系統主頁，所以直接用地區設定（district-config.js 的 window.DISTRICT）呼叫雲端的 bulletin_guest（不需登入）。
   async loadIssue({ guest } = {}) {

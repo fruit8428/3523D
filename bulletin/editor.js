@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue } from './core.js?v=202611292019';
-import { backend } from './backend.js?v=202611292019';
+import { TYPES, normalizeIssue } from './core.js?v=202611292042';
+import { backend } from './backend.js?v=202611292042';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -33,6 +33,7 @@ const ASSETS = [['head', '首頁刊頭'], ['headInner', '內頁刊頭'], ['foot'
 let d = blank();        // 目前這一期的草稿
 let previous = null;    // 上一期（供沿用）
 let aiOn = false;       // 本社是否已開放 AI 整理
+let aiInfo = {};        // { limit, used, note }：每月上限與已用次數（雲端版才有）
 let step = 1, cur = null, device = 'phone';
 let timer = null, saving = Promise.resolve();
 let navEl, midEl, frame; // 步驟 2 的三個區塊（預覽框不可重建，否則每打一個字都會重新載入）
@@ -133,7 +134,7 @@ function step1() {
       el('textarea', { id: 'source', 'aria-label': '這週的 LINE 訊息', value: d.source, oninput: e => { d.source = e.target.value; changed({ content: false }); } }),
     ]),
     el('div', { class: 'row' }, [aiBtn, el('button', { type: 'button', class: 'btn', id: 'manual', text: '不用 AI，我自己分類', onclick: () => go(2) }),
-      el('span', { class: 'hint', text: aiOn ? 'AI 只把文字分到各欄目，不會增加或改寫人名、日期、金額；結果仍需您核對。' : '本社尚未開放 AI 整理（或尚未設定），其他功能照常使用。' })]),
+      el('span', { class: 'hint', id: 'ai-hint', text: aiOn ? `AI 只把文字分到各欄目，不會增加或改寫人名、日期、金額；結果仍需您核對。${aiQuota()}` : (aiInfo.note || '本社尚未開放 AI 整理（或尚未設定），其他功能照常使用。') })]),
     msg,
     // 還沒有任何內容時，提供示範資料方便試用
     backend.loadSample && !d.sections.length && !d.source.trim() ? el('div', {}, [el('button', { type: 'button', class: 'link', id: 'demo', text: '第一次使用？載入第 1670 次示範內容試試看', onclick: async () => {
@@ -172,7 +173,7 @@ function step1() {
   const side = el('aside', { class: 's1-side' }, [
     el('div', {}, [el('h3', { text: '本社固定素材' }), assets]),
     el('div', {}, [el('h3', { text: '沿用上一期的內容' }), carry]),
-    el('div', {}, [el('h3', { text: 'AI 整理' }), el('div', { class: 'box' }, [aiOn ? el('span', {}, [el('span', { class: 'ok', text: '✓ ' }), '本社已開放使用']) : el('span', { text: '本社尚未開放。需要請洽地區管理者。' })])]),
+    el('div', {}, [el('h3', { text: 'AI 整理' }), el('div', { class: 'box', id: 'ai-box' }, [aiOn ? el('span', {}, [el('span', { class: 'ok', text: '✓ ' }), `本社已開放使用${aiQuota()}`]) : el('span', { text: aiInfo.note || '本社尚未開放。需要請洽地區系統管理者。' })])]),
   ]);
   return [main, side];
 }
@@ -219,6 +220,7 @@ function meetingBlock() {
   return p && el('div', {}, [el('h2', { text: '社友要從 LINE 行事曆的哪一場行程看到這一期？' }), p]);
 }
 
+const aiQuota = () => (aiInfo.limit ? `（本月已用 ${aiInfo.used || 0}／${aiInfo.limit} 次）` : '');
 async function runAI(msg, btn) {
   if (!d.source.trim()) { msg.textContent = '請先把 LINE 訊息貼到上面的框裡。'; return; }
   if (d.sections.length && btn.dataset.armed !== '1') { // 已有內容時要再確認一次，避免誤蓋
@@ -229,11 +231,12 @@ async function runAI(msg, btn) {
   btn.disabled = true; msg.textContent = '整理中，通常一分鐘內完成…';
   try {
     const x = await backend.aiEdit(d.source);
+    aiInfo = await backend.aiStatus(); // 更新已用次數
     d.sections = x.sections.map(s => ({ type: s.type, title: s.title, body: s.body, sourceExcerpt: typeof s.sourceExcerpt === 'string' ? s.sourceExcerpt : '' }));
     d.warnings = Array.isArray(x.warnings) ? x.warnings.map(String) : [];
     ensureIds(); cur = d.sections[0]?.id ?? null; changed();
     await go(2);
-  } catch (e) { msg.textContent = `AI 整理沒有成功：${e.message}。您貼的資料還在，可以再試一次，或改用「我自己分類」。`; btn.disabled = false; btn.dataset.armed = ''; btn.textContent = 'AI 幫我分類整理'; }
+  } catch (e) { try { aiInfo = await backend.aiStatus(); } catch { /* 次數顯示更新失敗不影響 */ } msg.textContent = `AI 整理沒有成功：${e.message}`; btn.disabled = false; btn.dataset.armed = ''; btn.textContent = 'AI 幫我分類整理'; }
 }
 
 // ---------- 步驟 2：編輯確認 ----------
@@ -416,13 +419,14 @@ $('new-issue').onclick = async e => {
 };
 
 try {
-  const [saved, ai] = await Promise.all([backend.loadDraft(), backend.aiStatus()]);
+  const saved = await backend.loadDraft();
+  const ai = await backend.aiStatus(); // 要等上一行讀完本社狀態才問得到（雲端版的 AI 狀態來自同一次查詢），不可同時進行
   if (saved.draft) d = { ...blank(), ...saved.draft };
   if (backend.club) d.club = backend.club; // 雲端版：社名由登入身分決定，不能自己填
   if (!Array.isArray(d.sections)) d.sections = [];
   if (!Array.isArray(d.warnings)) d.warnings = [];
   previous = saved.previous;
-  aiOn = ai.enabled === true;
+  aiOn = ai.enabled === true; aiInfo = ai || {};
   ensureIds();
   render();
   setSaveState(saved.draft ? '已讀取上次的內容' : '內容會自動儲存，下次開啟可以接著編輯。');

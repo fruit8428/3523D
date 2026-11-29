@@ -183,3 +183,37 @@ await desk("bulletin_desk_save", { id: GID, issueNo: "1671", date: "2026-11-25",
 await desk("bulletin_desk_publish", { id: GID });
 ok("重新發行：同一個 QR Code 又可以用了", (await guest(TOK)).ok === true && (await line("bulletin_read", { id: GID })).issue.guestToken === TOK);
 
+// ---------- AI 整理（假的 AI：不連任何外部服務）----------
+let aiCalls: string[] = [], aiMode = "ok";
+deps.bulletinAi = async (source: string) => {
+  aiCalls.push(source);
+  if (aiMode !== "ok") throw Object.assign(new Error(aiMode), { code: aiMode, billed: aiMode === "BULLETIN_AI_REFUSED" || aiMode === "BULLETIN_AI_TIMEOUT" });
+  return { sections: [{ type: "agenda", title: "程序表", body: "18:00-18:30 註冊聯誼", sourceExcerpt: "18:00 註冊" }, { type: "hack", title: "x", body: "y", sourceExcerpt: "" }, { type: "events", title: "活動預告", body: "11月25日 球賽", sourceExcerpt: "<script>" }], warnings: ["日期待確認"], model: "fake-model", inputTokens: 10, outputTokens: 20 };
+};
+T.bulletin_ai_log.length = 0;
+const month = () => T.bulletin_ai_log.filter((x) => x.club_name === "松山社").length;
+ok("AI：本社沒開放 AI 就不能用（即使社刊有開放）", (await desk("bulletin_desk_ai", { source: "貼上的訊息" })).code === "BULLETIN_AI_OFF" && aiCalls.length === 0);
+await admin("bulletin_admin_save", { club: "松山社", aiEnabled: true, aiLimit: 2 });
+r = await desk("bulletin_desk_status");
+ok("AI：開放後狀態回報可用、上限與已用次數", r.aiEnabled === true && r.aiReady === true && r.aiLimit === 2 && r.aiUsed === 0);
+ok("AI：沒貼內容、內容太長都擋下，不呼叫 AI、不計次", (await desk("bulletin_desk_ai", { source: "   " })).code === "BULLETIN_AI_NO_SOURCE" && (await desk("bulletin_desk_ai", { source: "字".repeat(60001) })).code === "BULLETIN_AI_SOURCE_TOO_LONG" && aiCalls.length === 0 && month() === 0);
+ok("AI：社密碼錯誤擋下", (await desk("bulletin_desk_ai", { clubPassword: "x", source: "訊息" })).code === "CLUB_AUTH_FAILED" && aiCalls.length === 0);
+r = await desk("bulletin_desk_ai", { source: "  18:00 註冊聯誼\n11/25 球賽  " });
+ok("AI：成功——回傳欄目草稿與提醒；不認得的欄目類型被丟掉；計一次", r.ok && r.sections.length === 2 && r.sections[0].type === "agenda" && r.sections[1].type === "events" && r.warnings[0] === "日期待確認" && r.aiUsed === 1 && r.aiLimit === 2 && month() === 1 && aiCalls[0] === "18:00 註冊聯誼\n11/25 球賽");
+ok("AI：只回傳草稿，不會自己建立或修改任何一期", !J(T.bulletin_issues).includes("11月25日 球賽"));
+aiMode = "BULLETIN_AI_BUSY";
+ok("AI：對方忙碌（沒有產生費用）——回報錯誤，不計次", (await desk("bulletin_desk_ai", { source: "訊息" })).code === "BULLETIN_AI_BUSY" && month() === 1);
+aiMode = "BULLETIN_AI_REFUSED";
+ok("AI：已送出但沒有可用結果（可能已產生費用）——回報錯誤，照樣計次並記成失敗", (await desk("bulletin_desk_ai", { source: "訊息" })).code === "BULLETIN_AI_REFUSED" && month() === 2 && T.bulletin_ai_log.filter((x) => x.ok === false).length === 1);
+aiMode = "ok";
+const before4 = aiCalls.length;
+ok("AI：本月次數用完就擋下，不再呼叫 AI", (await desk("bulletin_desk_ai", { source: "訊息" })).code === "BULLETIN_AI_LIMIT" && aiCalls.length === before4 && month() === 2);
+ok("AI：別社的次數各算各的", (await desk("bulletin_desk_status")).aiUsed === 2 && (await call({ action: "bulletin_desk_status", club: "南區社", clubPassword: "pw3" })).aiUsed === 0);
+deps.bulletinAi = async () => { throw new Error("不明錯誤，內含不該外洩的細節"); };
+await admin("bulletin_admin_save", { club: "松山社", aiLimit: 8 });
+r = await desk("bulletin_desk_ai", { source: "訊息" });
+ok("AI：不明的錯誤一律回報成一般失敗，不把細節傳給前端，不計次", r.code === "BULLETIN_AI_FAILED" && !J(r).includes("細節") && month() === 2);
+deps.bulletinAi = undefined;
+ok("AI：這個地區沒設定金鑰——狀態回報尚未就緒，按了也擋下、不計次", (await desk("bulletin_desk_status")).aiReady === false && (await desk("bulletin_desk_ai", { source: "訊息" })).code === "BULLETIN_AI_NOT_CONFIGURED" && month() === 2);
+ok("AI：社友（LINE）與貴賓都不能用", (await line("bulletin_desk_ai", { source: "訊息" })).code === "CLUB_AUTH_FAILED" && (await line("bulletin_ai", { source: "訊息" })).code === "BAD_REQUEST");
+

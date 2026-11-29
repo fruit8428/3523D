@@ -1,9 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611292019';
-import { backend } from './backend.js?v=202611292019';
-import { qrPath } from './qr.js?v=202611292019';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611292042';
+import { backend } from './backend.js?v=202611292042';
+import { qrPath } from './qr.js?v=202611292042';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {

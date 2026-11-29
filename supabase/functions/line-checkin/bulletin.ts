@@ -14,6 +14,8 @@ export interface BulletinCtx {
   admin: Any;
   fail: (code: string, message?: string) => never;
   now?: number;
+  // AI 整理（bulletin-ai.ts）。沒有＝這個地區還沒設定 AI 金鑰。失敗時丟出帶有 code 與 billed 的錯誤
+  ai?: (source: string) => Promise<{ sections: Any[]; warnings: Any[]; model: string; inputTokens: number; outputTokens: number }>;
 }
 export const BULLETIN_BUCKET = "bulletin-assets";
 // 16 種欄目（要與社刊前端 core.js 的 TYPES 一致）
@@ -22,6 +24,7 @@ const FIXED_KINDS = ["head", "headInner", "foot"];
 const MAX_BYTES = 1_500_000;                   // 單張上限（畫面會先縮圖再傳）
 const MIN_BYTES = 100;
 const MAX_SECTIONS = 40, MAX_PHOTOS_PER_SECTION = 12, MAX_PHOTOS_PER_ISSUE = 60;
+const AI_MAX_SOURCE = 60000;                   // AI 整理一次最多送幾個字（費用與時間都跟長度成正比）
 const SIGN_SECONDS = 3600;                     // 社友閱讀：簽名網址 1 小時後失效
 const DESK_SIGN_SECONDS = 6 * 3600;            // 執秘編輯：6 小時（編一期可能超過 1 小時；網址只回給通過社密碼的請求）
 const SID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -129,7 +132,7 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
   const enabled = !!(row && row.enabled);
   if (action === "bulletin_desk_status") {
     const aiEnabled = enabled && !!row.ai_enabled;
-    return { ok: true, enabled, aiEnabled, aiLimit: aiEnabled ? Number(row.ai_monthly_limit) || 0 : 0, aiUsed: aiEnabled ? await bulletinAiUsed(ctx, club) : 0 };
+    return { ok: true, enabled, aiEnabled, aiReady: aiEnabled && !!ctx.ai, aiLimit: aiEnabled ? Number(row.ai_monthly_limit) || 0 : 0, aiUsed: aiEnabled ? await bulletinAiUsed(ctx, club) : 0 };      // aiReady＝本社已開放，而且這個地區已設定 AI 金鑰
   }
   if (!enabled) ctx.fail("BULLETIN_CLUB_OFF");
   const fixedOf = async () => { const rows = await assetRows(ctx, club, null); return { rows, urls: await signed(ctx, rows, DESK_SIGN_SECONDS) }; };
@@ -222,6 +225,38 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
     }
     const urls = await signed(ctx, [{ id, path }], DESK_SIGN_SECONDS);
     return { ok: true, asset: { id, kind, url: urls[id] || "", width: dim(body.width), height: dim(body.height) } };
+  }
+
+  // AI 整理：把貼上的 LINE 訊息分到各欄目。每次都有費用，所以要「本社已開放 AI」「本月還有次數」才做。
+  // 計次規則：AI 有回應之後才記一筆——成功記成功；已送出但沒有可用結果（可能已產生費用）也計次、記成失敗；
+  // 確定沒有產生費用的失敗（金鑰錯、對方忙碌）不計次。
+  // 回傳的只是草稿，不會存進任何一期——由編輯台放進畫面，執秘核對、修改後才會存檔與發行。
+  if (action === "bulletin_desk_ai") {
+    if (!row.ai_enabled) ctx.fail("BULLETIN_AI_OFF");
+    if (!ctx.ai) ctx.fail("BULLETIN_AI_NOT_CONFIGURED");
+    const source = typeof body.source === "string" ? body.source.trim() : "";
+    if (!source) ctx.fail("BULLETIN_AI_NO_SOURCE");
+    if (source.length > AI_MAX_SOURCE) ctx.fail("BULLETIN_AI_SOURCE_TOO_LONG");
+    const limit = Number(row.ai_monthly_limit) || 0, used = await bulletinAiUsed(ctx, club);
+    if (used >= limit) ctx.fail("BULLETIN_AI_LIMIT");
+    const log = async (ok: boolean) => {
+      const r = await ctx.admin.from("bulletin_ai_log").insert({ club_name: club, used_at: iso(ctx), ok, input_chars: source.length });
+      if (r.error) console.error("社刊 AI 使用紀錄寫入失敗", String(r.error.message || "").slice(0, 80));      // 寫不進去不影響這次的結果
+    };
+    let out: Any;
+    try {
+      out = await ctx.ai!(source);
+    } catch (e: Any) {
+      const code = e && typeof e.code === "string" && /^BULLETIN_AI_[A-Z_]+$/.test(e.code) ? e.code : "BULLETIN_AI_FAILED";
+      if (e && e.billed === true) await log(false);
+      console.error("社刊 AI 整理失敗", JSON.stringify({ club, code, counted: !!(e && e.billed) }));
+      return ctx.fail(code);
+    }
+    await log(true);
+    const sections = (Array.isArray(out.sections) ? out.sections : []).filter((s: Any) => s && TYPES.includes(s.type) && typeof s.title === "string" && typeof s.body === "string").slice(0, MAX_SECTIONS)
+      .map((s: Any) => ({ type: s.type, title: s.title.slice(0, 200), body: s.body.slice(0, 20000), sourceExcerpt: str(s.sourceExcerpt, 4000) }));
+    console.log("社刊 AI 整理", JSON.stringify({ club, model: out.model, chars: source.length, inputTokens: out.inputTokens, outputTokens: out.outputTokens, sections: sections.length }));      // 不記錄內容
+    return { ok: true, sections, warnings: (Array.isArray(out.warnings) ? out.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500)), aiUsed: used + 1, aiLimit: limit };
   }
 
   if (action === "bulletin_desk_asset_delete") {

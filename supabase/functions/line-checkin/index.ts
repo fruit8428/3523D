@@ -10,12 +10,14 @@
 //                           與推播密碼。兩個都有設定，這個地區才算「開放推播」；系統管理者要關閉時把它們刪掉即可。
 //                           總監每日推播（cal_cron_digest）只需要 token；它由資料庫排程呼叫，用 calendar_settings.cron_secret 把關。
 //   PHOTO_GITHUB_TOKEN      （選填）活動照片找人：啟動相片專案 GitHub Actions 的 token（PHOTO_GITHUB_REPO／_WORKFLOW／_REF 可改預設值）
+//   BULLETIN_ANTHROPIC_API_KEY  （選填）社刊 AI 整理用的 Anthropic API 金鑰；BULLETIN_AI_MODEL（預設 claude-opus-5-5）、BULLETIN_AI_EFFORT（預設 low）可指定模型與思考深度
 //   LINE_MESSAGING_CHANNEL_SECRET、LINE_LIFF_ID   （選填）聊天室關鍵字回覆（Webhook）：官方帳號 Messaging API 的 Channel secret
 //                           （用來驗證訊息真的來自 LINE）與地區的 LIFF ID。Webhook URL＝這支小程式的網址。
 // =====================================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AppError, handle, handleWebhook, verifyLineSignature, type Deps } from "./lib.ts";
 import { icsFeed } from "./calendar.ts";
+import { makeBulletinAi } from "./bulletin-ai.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -48,6 +50,8 @@ const shared = !GRANTS_OFF && SHARED_URL && SHARED_KEY && !/^sb_secret_/.test(SH
   ? createClient(SHARED_URL, SHARED_KEY, { auth: { persistSession: false } }) : null;
 // 活動照片找人：人臉比對在相片專案的 GitHub Actions 執行。貼上連結時由這裡呼叫 GitHub「啟動那個工作流程」。
 // PHOTO_GITHUB_TOKEN 只需要該倉庫的 Actions 讀寫權限（fine-grained token）；沒設定＝工作只會排著，等運算程式自己來接。
+// 社刊 AI 整理：Anthropic API 金鑰（沒設定＝這個地區不能用 AI 整理，其他社刊功能照常）。模型與思考深度可用 BULLETIN_AI_MODEL、BULLETIN_AI_EFFORT 指定
+const AI_KEY = (Deno.env.get("BULLETIN_ANTHROPIC_API_KEY") || "").trim();
 const GH_TOKEN = (Deno.env.get("PHOTO_GITHUB_TOKEN") || "").trim();
 const GH_REPO = (Deno.env.get("PHOTO_GITHUB_REPO") || "fruit8428/photo-finder").trim();
 const GH_WORKFLOW = (Deno.env.get("PHOTO_GITHUB_WORKFLOW") || "match.yml").trim();
@@ -63,6 +67,7 @@ const deps: Deps = {
     if (!res.ok) throw new Error(`GitHub ${res.status}`);      // 不記錄回應內容
   } : undefined,
   shared,
+  bulletinAi: AI_KEY ? makeBulletinAi({ apiKey: AI_KEY, model: (Deno.env.get("BULLETIN_AI_MODEL") || "").trim(), effort: (Deno.env.get("BULLETIN_AI_EFFORT") || "").trim() }) : undefined,
   liffId: (Deno.env.get("LINE_LIFF_ID") || "").trim(),
   async reply(replyToken: string, messages: unknown[]) {
     await lineApi("/v2/bot/message/reply", { method: "POST", body: JSON.stringify({ replyToken, messages }) });
