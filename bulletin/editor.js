@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue } from './core.js?v=202611291451';
-import { backend } from './backend.js?v=202611291451';
+import { TYPES, normalizeIssue } from './core.js?v=202611291516';
+import { backend } from './backend.js?v=202611291516';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -117,7 +117,8 @@ function step1() {
   const aiBtn = el('button', { type: 'button', class: 'btn pri', id: 'ai', text: 'AI 幫我分類整理', disabled: !aiOn, onclick: () => runAI(msg, aiBtn) });
   const main = el('div', { class: 's1-main' }, [
     issuePicker(msg),
-    el('div', {}, [el('h2', { text: '這一期是哪一場例會？' }), el('div', { class: 'meta' }, [field('club', '社名', 'text', backend.club ? { readonly: true } : {}), field('issue', '第幾次例會', 'text', { inputmode: 'numeric' }), field('date', '例會日期', 'date')]), meetingPicker()]),
+    el('div', {}, [el('h2', { text: '這一期是哪一場例會？' }), el('div', { class: 'meta' }, [field('club', '社名', 'text', backend.club ? { readonly: true } : {}), field('issue', '第幾次例會', 'text', { inputmode: 'numeric' }), field('date', '例會日期', 'date')])]),
+    meetingBlock(),
     el('div', { class: 'paste' }, [
       el('h2', { text: '把這週的 LINE 訊息貼在這裡' }),
       el('span', { class: 'hint', text: '可以分好幾次貼，順序不用整理。' }),
@@ -202,9 +203,12 @@ function meetingPicker() {
   };
   fill();
   if (meetings === null) backend.listMeetings().then(x => { meetings = x; }, () => { meetings = []; }).then(fill);
-  const wrap = el('label', { class: 'f' }, ['對應 LINE 行事曆的哪一場行程（社友從那場行程點「社刊」進來）', sel]);
-  wrap.style.marginTop = '12px';
-  return wrap;
+  return el('label', { class: 'f' }, ['選一場行程（列出本社前後兩個月的行程；沒有的話請先到「行事曆管理」新增）', sel]);
+}
+// 步驟 1 用：有標題的一整區
+function meetingBlock() {
+  const p = meetingPicker();
+  return p && el('div', {}, [el('h2', { text: '社友要從 LINE 行事曆的哪一場行程看到這一期？' }), p]);
 }
 
 async function runAI(msg, btn) {
@@ -381,8 +385,12 @@ function publishBox(blocked) {
   const state = !published ? '尚未發行：社友目前看不到這一期。'
     : d.changedSincePublish ? '已發行，但之後有修改：社友看到的仍是發行當時的內容。重新核對後按「重新發行」才會更新。'
     : '已發行：本社已綁定 LINE 的社友看得到這一期。';
-  return el('div', { class: 'box' }, [el('p', { id: 'pub-state', text: state }), el('div', { class: 'row' }, [pub, un]),
-    el('p', { class: 'hint', text: d.eventId ? '社友在 LINE 行事曆點那場行程，就會看到「社刊」。' : '這一期還沒有對應行事曆的行程（步驟 1），社友不會在行事曆上看到入口。' }), msg]);
+  const picker = meetingPicker();
+  if (picker) picker.querySelector('select').addEventListener('change', () => render()); // 選了行程，下面的說明要跟著變
+  return el('div', { class: 'box' }, [
+    picker && el('div', { class: 'pick' }, [el('h3', { text: '社友從 LINE 行事曆的哪一場行程看到這一期' }), picker,
+      el('p', { class: d.eventId ? 'hint' : 'msg', id: 'pub-event', text: d.eventId ? '社友在 LINE 行事曆點這場行程，就會看到「社刊」。' : '還沒有選行程：發行後社友不會在行事曆上看到入口。請在上面選一場。' })]),
+    el('p', { id: 'pub-state', text: state }), el('div', { class: 'row' }, [pub, un]), msg]);
 }
 
 // ---------- 事件與啟動 ----------

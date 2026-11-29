@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611291451';
-import { backend } from './backend.js?v=202611291451';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611291516';
+import { backend } from './backend.js?v=202611291516';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -112,7 +112,7 @@ const statusMark = () => issue.status === 'demo' ? '示範版・非正式發行'
 
 function masthead(kind) {
   const f = issue.fixed;
-  if (kind === 'cover') return fixedImg(f.cover, `${issue.clubName} 社刊刊頭`) || el('div', { class: 'ph-mast' }, [el('strong', { text: issue.clubName }), el('span', { text: 'ROTARY DISTRICT 3523 · 示範刊頭' })]);
+  if (kind === 'cover') return fixedImg(f.cover, `${issue.clubName} 社刊刊頭`) || el('div', { class: 'ph-mast' }, [el('strong', { text: issue.clubName }), el('span', { text: '示範刊頭（尚未設定刊頭圖檔）' })]);
   if (kind === 'inner') return fixedImg(f.inner, `${issue.clubName} 社刊內頁刊頭`) || el('div', { class: 'ph-mast inner' }, [el('strong', { text: issue.clubName }), el('span', { text: `第 ${issue.issueNo} 次例會 · 示範內頁刊頭` })]);
   return fixedImg(f.footer, '社刊頁尾') || el('div', { class: 'ph-foot', text: '四大考驗｜示範頁尾，正式發行前請置入核准素材' });
 }
@@ -191,7 +191,7 @@ function renderRead() {
     issueBand('h1'),
     chips.length && el('nav', { class: 'chips', id: 'chips', 'aria-label': '本期欄目' }, chips),
     el('div', { class: 'tools' }, [minus, plus]),
-    el('div', { class: 'pad' }, sections.length ? sections : [el('p', { text: '本期尚無已核准的內容。' })]),
+    el('div', { class: 'pad' }, sections.length ? sections : [el('p', { text: issue.status === 'draft' ? '這一期還沒有內容。請在編輯台加入欄目，這裡會即時顯示。' : '本期尚無已核准的內容。' })]),
     masthead('footer'),
   ].filter(Boolean)));
 }

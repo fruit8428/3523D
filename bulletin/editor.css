@@ -97,6 +97,8 @@ textarea{resize:none}
 .check{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--ink);font-size:16px;font-weight:600}
 .check input{width:22px;height:22px;margin:2px 0 0;flex:none}
 
+.pick{margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.pick .msg,.pick .hint{margin:8px 0 0}
 /* 完整預覽視窗 */
 .big{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;background:rgba(40,50,46,.92)}
 .big-bar{align-self:stretch;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 20px;background:var(--paper)}
