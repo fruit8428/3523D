@@ -22,10 +22,18 @@ echo "  （不確定的話，先點「比較社刊AI模型.command」看三種�
 read -p "請輸入 1、2 或 3，再按 Enter：" M
 if [ "$M" = "1" ]; then MODEL=claude-haiku-5-5; elif [ "$M" = "2" ]; then MODEL=claude-sonnet-5-5; elif [ "$M" = "3" ]; then MODEL=claude-opus-5-5; else echo "❌ 沒有選擇，已取消。"; read -p "按 Enter 關閉視窗…"; exit 1; fi
 echo
-echo "請到 Anthropic Console 產生一把 API 金鑰（步驟請看 Claude 給的說明），複製後回到這裡。"
+echo "接下來是 API 金鑰。"
+echo "  ・第一次設定，或要換一把新的金鑰：到備忘錄複製金鑰後貼在這裡。"
+echo "  ・只是要換模型、金鑰不變：什麼都不要貼，直接按 Enter。"
 read -s -p "請貼上 API 金鑰（貼上時畫面不會顯示），再按 Enter：" SEC; echo
 SEC="$(echo -n "$SEC" | tr -d '[:space:]')"
-if [ -z "$SEC" ]; then echo "❌ 沒有收到內容，已取消。"; read -p "按 Enter 關閉視窗…"; exit 1; fi
+if [ -z "$SEC" ]; then
+  # 沒貼金鑰＝只換模型，沿用雲端已經存的那把金鑰
+  echo "沒有貼金鑰：只更換模型，金鑰沿用原本的。"
+  supabase secrets set BULLETIN_AI_MODEL="$MODEL" --project-ref $REF
+  if [ $? -eq 0 ]; then echo; echo "✅ $NAME 的模型已改為 $MODEL（金鑰沒有變動）。"; echo "   如果這個地區從來沒有設定過金鑰，AI 整理仍然不能用，請重新執行並貼上金鑰。"; else echo; echo "❌ 設定失敗，請把上面的紅字截圖給 Claude。"; fi
+  echo; read -p "按 Enter 關閉視窗…"; exit 0
+fi
 case "$SEC" in sk-ant-*) ;; *) echo "⚠️ Anthropic 的金鑰通常是 sk-ant- 開頭，你貼上的不是，請確認有沒有貼錯。"; read -p "仍要繼續設定嗎？(y/N) " A; [ "$A" = "y" ] || [ "$A" = "Y" ] || exit 1;; esac
 supabase secrets set BULLETIN_ANTHROPIC_API_KEY="$SEC" BULLETIN_AI_MODEL="$MODEL" --project-ref $REF
 if [ $? -eq 0 ]; then echo; echo "✅ $NAME 已設定完成（模型：$MODEL）！回到 Claude 說「AI 金鑰設好了」。"; else echo; echo "❌ 設定失敗，請把上面的紅字截圖給 Claude。"; fi
