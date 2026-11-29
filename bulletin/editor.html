@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant" data-preview-url="./preview.html">
+<head>
+<!-- 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>社刊編輯</title>
+<link rel="stylesheet" href="./editor.css?v=202611291451">
+</head>
+<body>
+<header class="top">
+  <b>社刊</b>
+  <span id="top-club" class="club"></span>
+  <nav class="steps" aria-label="編輯步驟">
+    <button type="button" data-step="1"><i>1</i>貼上資料</button>
+    <button type="button" data-step="2"><i>2</i>編輯確認</button>
+    <button type="button" data-step="3"><i>3</i>核對發行</button>
+  </nav>
+  <button type="button" id="new-issue" class="link">開新的一期</button>
+</header>
+<main id="work" class="work"><p class="loading">載入中…</p></main>
+<footer class="foot">
+  <span id="save-state" role="status" aria-live="polite"></span>
+  <span class="foot-btns">
+    <button type="button" id="prev" class="btn">上一步</button>
+    <button type="button" id="next" class="btn pri">下一步</button>
+  </span>
+</footer>
+<script type="module" src="./editor.js?v=202611291451"></script>
+</body>
+</html>

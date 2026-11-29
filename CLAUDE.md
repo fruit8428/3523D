@@ -108,6 +108,8 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 | `global-grants.js` | 全球獎助金查詢畫面（見「全球獎助金查詢」）。 |
 | `member-portraits.js` | 活動照片找人的執秘畫面：① 大頭照、② 活動照片（見「活動照片找人」）。 |
 | `my-photos.js` | 社友在 LINE 看自己的活動照片（`line.html?p=photos`，見「活動照片找人」）。 |
+| `bulletin-desk.js` | 社刊：快捷列「📰 社刊」按鈕、開啟編輯台的視窗、編輯台與主頁之間的橋（見「社刊」）。 |
+| `bulletin/` | 社刊編輯台與預覽頁，**由社刊專案匯出的成品，不要直接改**（見「社刊」）。 |
 | `checkin-core.js` | 報到的純函式（應到名單、合併報到紀錄、統計）與社友在 LINE 自己報名的算法（`selfReg*`），`index.html` 與 `checkin.html` 共用，可用 node 直接測。 |
 | `stub.js` | 在 node 裡 require `test.js` 用的 DOM/Supabase 假物件。 |
 
@@ -232,6 +234,17 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 - **畫面**：`admin-calendar.html` ⑦ 下半「地區活動的照片」（`pj*`）；`member-portraits.js` 的「② 活動照片」分頁（`mpTab`／`mpj*`；自動更新只重畫 `#mpjList` 與訊息，不動輸入框；有 queued／running 時每 10 秒重讀）；`my-photos.js`（`myp*`，`line.html?p=photos` → `photosStart()`，`#viewPhotos`；`viewHome` 的 `#homePhotosBtn`）。**LINE 只能看照片，不能上傳大頭照。**
 - **照片顯示用 Google 網頁的網址，不是官方 API**（2026-11-22 用攝影師的公開資料夾實測可用，但 Google 改版可能失效）：縮圖／大圖 `https://drive.google.com/thumbnail?id=<file>&sz=w400|w1600`、原圖 `…/thumbnail?id=<file>&sz=s0`（直接顯示）或 `https://drive.google.com/uc?export=download&id=<file>`（下載檔案）。**手機存原圖的做法**（使用者 2026-11-22 回報「下載的照片畫質很差」後改的）：放大檢視為了快只載 1600 的圖，長按存下來就是縮小版；所以手機上的按鈕是「載入原圖」（`mypDownload()` 把畫面上的圖換成 `sz=s0` 的原圖，再提示長按儲存；`mypOpenOutside()` 是長按沒反應時改用外部瀏覽器開啟），電腦才是直接下載。`mypIsMobile()` 判斷。臉部特寫＝`mypCrop()` 用 `face` 比例把大圖移到只露出那張臉。檔案代號先過 `mypOk()` 才組網址。
 - 測試：`deno run --no-check --node-modules-dir=none -A supabase/tests/photo_jobs.ts`（40 項，假資料庫、假 LINE、假 GitHub）、`node check_photo_jobs.js`（需 8000 埠，38 項）。**尚未有真實比對結果跑過整個流程**（運算程式還沒寫）。
+
+### 社刊（2026-11-29，階段 1、2；規格在社刊專案 `/Users/fruit/Documents/AI Agent/扶輪社刊/rotary-agent/docs/INTEGRATION_PLAN.md`）
+
+各社執秘每週編輯、發行社刊；社友之後在 LINE 行事曆的例會行程上閱讀（**LINE 閱讀與行事曆入口是階段 3，尚未做**；AI 整理與後台逐社開放的畫面是階段 4，尚未做）。**社刊含出席、財務等社內資料，絕不可進 `app_storage`**；`bulletin-desk.js` 的任何操作都不呼叫 `saveToStorage()`。
+
+- **開放**：地區設定檔 `bulletinEnabled`（3521 開、3523 目前關）＋雲端 `bulletin_clubs.enabled` 逐社開放，預設全關。後台畫面還沒做，目前要開放一個社只能在 SQL Editor 新增／修改 `bulletin_clubs` 那一列，或呼叫 `bulletin_admin_save`（行事曆後台密碼）。
+- **資料**（`supabase/sql/bulletin.sql`，可重複執行）：`bulletin_clubs`（開放、AI 開關與每月上限、固定刊頭頁尾）、`bulletin_issues`（每社每期；`content`＝編輯中、`published_content`＝發行當下另存的一份）、`bulletin_assets`、`bulletin_ai_log`；不公開的儲存空間 `bulletin-assets`。四張表 RLS 開、無 policy，前端讀不到。
+- **雲端**（`bulletin.ts`，在 `lib.ts` 以前綴轉送）：`bulletin_desk_*`＝執秘（社密碼＋該社已開放，只能動自己社的）；`bulletin_admin_*`＝行事曆後台密碼；其餘 `bulletin_*`＝社友（LINE idToken＋綁定的社，只能讀自己社已發行的；放在 `deps.verify` 之後、`cal_` 之前）。發行要先 `approved`；發行後執秘再改，社友看到的仍是 `published_content`。圖片網址都是簽名網址（執秘 6 小時、社友 1 小時）。測試 `supabase/tests/bulletin.ts`。
+- **畫面**：`bulletin-desk.js`（全域 `bl*`）：`#bulletinDeskBtn`（`blRefreshButton()` 由 `updateRolePermissionsUI()` 呼叫、同一社 5 分鐘只問一次）→ 視窗 `#bulletinDeskOverlay`，裡面用 iframe 開 `bulletin/editor.html`。**社密碼不傳進 iframe**：編輯台呼叫 `window.parent.blBridge.api(action, extra)`，由主頁用 `lineBindingsApi` 代呼叫；橋只放行 `bulletin_desk_*` 與 `cal_desk_list`，會拿掉 extra 裡的 `club`／`clubPassword`／`adminPassword`，而且開著編輯台時若 `selectedClubName` 變了（最高管理員換社）一律回 `BULLETIN_CLUB_CHANGED`。關閉時先送 `bulletin-flush` 等編輯台存好（最多 4 秒）。
+- **`bulletin/` 是匯出的成品**：原始碼在社刊專案（ES module，無 npm 依賴）。要改編輯台或閱讀頁，改社刊專案後執行 `node scripts/export-to-registration.mjs`（會改成相對路徑、換成雲端版資料存取層、所有引用加版本號），再把這裡的 `bulletin/` 一起 commit。社刊專案另有對 3521 真實雲端的整合實測 `node scripts/live-check-3521.mjs`（會建立一期測試社刊、測完刪除；只連 3521）。
+- 3521 測試社「北安扶輪社」已開放社刊（2026-11-29）。
 
 ### 刪除社友與已送出的報名表（2026-11-14）
 

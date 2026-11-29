@@ -20,7 +20,8 @@ const FIXED_KINDS = ["head", "headInner", "foot"];
 const MAX_BYTES = 1_500_000;                   // 單張上限（畫面會先縮圖再傳）
 const MIN_BYTES = 100;
 const MAX_SECTIONS = 40, MAX_PHOTOS_PER_SECTION = 12, MAX_PHOTOS_PER_ISSUE = 60;
-const SIGN_SECONDS = 3600;                     // 簽名網址 1 小時後失效
+const SIGN_SECONDS = 3600;                     // 社友閱讀：簽名網址 1 小時後失效
+const DESK_SIGN_SECONDS = 6 * 3600;            // 執秘編輯：6 小時（編一期可能超過 1 小時；網址只回給通過社密碼的請求）
 const SID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,9 +61,9 @@ async function assetRows(ctx: BulletinCtx, club: string, issueId: string | null)
   if (error) dbFail(ctx, error);
   return data || [];
 }
-async function signed(ctx: BulletinCtx, rows: Any[]): Promise<Record<string, string>> {
+async function signed(ctx: BulletinCtx, rows: Any[], seconds = SIGN_SECONDS): Promise<Record<string, string>> {
   if (!rows.length) return {};
-  const sg = await ctx.admin.storage.from(BULLETIN_BUCKET).createSignedUrls(rows.map((r) => r.path), SIGN_SECONDS);
+  const sg = await ctx.admin.storage.from(BULLETIN_BUCKET).createSignedUrls(rows.map((r) => r.path), seconds);
   if (sg.error) dbFail(ctx, sg.error);
   const byPath = Object.fromEntries((sg.data || []).filter((x: Any) => x && x.signedUrl).map((x: Any) => [x.path, x.signedUrl]));
   return Object.fromEntries(rows.map((r) => [r.id, byPath[r.path] || ""]));
@@ -129,7 +130,7 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
     return { ok: true, enabled, aiEnabled, aiLimit: aiEnabled ? Number(row.ai_monthly_limit) || 0 : 0, aiUsed: aiEnabled ? await bulletinAiUsed(ctx, club) : 0 };
   }
   if (!enabled) ctx.fail("BULLETIN_CLUB_OFF");
-  const fixedOf = async () => { const rows = await assetRows(ctx, club, null); return { rows, urls: await signed(ctx, rows) }; };
+  const fixedOf = async () => { const rows = await assetRows(ctx, club, null); return { rows, urls: await signed(ctx, rows, DESK_SIGN_SECONDS) }; };
 
   if (action === "bulletin_desk_list") {
     const { data, error } = await ctx.admin.from("bulletin_issues").select("id,issue_no,meeting_date,event_id,status,approved,updated_at,published_at").eq("club_name", club).order("meeting_date", { ascending: false }).limit(300);
@@ -141,7 +142,7 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
   if (action === "bulletin_desk_get") {
     const it = await issueRow(ctx, club, body.id);
     const rows = await assetRows(ctx, club, it.id), fx = await fixedOf();
-    const urls = { ...(await signed(ctx, rows)), ...fx.urls };
+    const urls = { ...(await signed(ctx, rows, DESK_SIGN_SECONDS)), ...fx.urls };
     return { ok: true, issue: { ...summary(it), content: it.content || {}, changedSincePublish: it.status === "published" && JSON.stringify(it.content) !== JSON.stringify(it.published_content) },
       assets: rows.map((r) => ({ id: r.id, url: urls[r.id] || "", width: r.width, height: r.height })),
       preview: readerView(club, it, it.content || {}, row.fixed, urls, "draft") };
@@ -217,7 +218,7 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
       if (st.error) dbFail(ctx, st.error);
       await removeAssets(ctx, olds);
     }
-    const urls = await signed(ctx, [{ id, path }]);
+    const urls = await signed(ctx, [{ id, path }], DESK_SIGN_SECONDS);
     return { ok: true, asset: { id, kind, url: urls[id] || "", width: dim(body.width), height: dim(body.height) } };
   }
 

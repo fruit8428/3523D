@@ -99,7 +99,7 @@ ok("圖片檢查：亂碼、太小、不是 JPEG／PNG、太大都擋下",
   (await desk("bulletin_desk_upload", { issueId: ID, kind: "movie", image: JPG })).code === "BAD_REQUEST" && files.size === 0);
 r = await desk("bulletin_desk_upload", { issueId: ID, kind: "photo", image: "data:image/jpeg;base64," + JPG, width: 1600, height: 900 });
 const A1 = r.asset && r.asset.id;
-ok("上傳照片：成功；檔名是亂數（不含社名），回傳有期限的網址", r.ok && /^[0-9a-f-]{36}$/.test(A1) && /^https:\/\/signed\.example\/[0-9a-f-]{36}\.jpg\?exp=3600$/.test(r.asset.url) && files.size === 1 && T.bulletin_assets[0].club_name === "松山社" && T.bulletin_assets[0].issue_id === ID && T.bulletin_assets[0].width === 1600);
+ok("上傳照片：成功；檔名是亂數（不含社名），回傳有期限的網址", r.ok && /^[0-9a-f-]{36}$/.test(A1) && /^https:\/\/signed\.example\/[0-9a-f-]{36}\.jpg\?exp=21600$/.test(r.asset.url) && files.size === 1 && T.bulletin_assets[0].club_name === "松山社" && T.bulletin_assets[0].issue_id === ID && T.bulletin_assets[0].width === 1600);
 r = await north("bulletin_desk_upload", { issueId: NORTH_ID, kind: "photo", image: PNG });
 const NA = r.asset.id;
 ok("PNG 也可以", r.ok && /\.png\?/.test(r.asset.url) && files.size === 2);

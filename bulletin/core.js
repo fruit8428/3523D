@@ -1,0 +1,275 @@
+// 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
+// 雙模式電子社刊核心邏輯（瀏覽器與 Node 共用，不依賴 DOM）。
+// 原則：AI 只提供結構化內容；頁碼、分頁、版面一律由這裡的程式決定。
+
+// 16 種模組：label 中文名、en 英文眉標、color 主題色（沿用 MVP 既有色票，不得自行改版）、
+// 主題色共八種（柔和版，2026-11 使用者選定的 B3 風格；白字放在色塊上對比皆足夠）：
+// 藍 #48687C、青 #4D7D6D、紫 #6F5A86、橙 #8D662D、綠 #4F7A55、灰藍 #56667A、紅 #97604A、金 #86713D。
+// parser 內文解析方式、photoFirst 照片是否放在內文之前。
+export const TYPES = {
+  meeting: { label: '週例會內容大綱', en: 'MEETING HIGHLIGHTS', color: '#48687C', parser: 'kv' },
+  speaker: { label: '主講人介紹', en: 'GUEST SPEAKER', color: '#48687C', parser: 'kv', photoFirst: true },
+  agenda: { label: '程序表', en: 'MEETING AGENDA', color: '#4D7D6D', parser: 'time' },
+  songs: { label: '扶輪歌詠', en: 'ROTARY SONGS', color: '#6F5A86', parser: 'lyric' },
+  president: { label: '社長的話', en: 'PRESIDENT MESSAGE', color: '#48687C', parser: 'story' },
+  events: { label: '活動預告', en: 'UPCOMING EVENTS', color: '#8D662D', parser: 'date' },
+  calendar: { label: '年度行事曆', en: 'CALENDAR', color: '#8D662D', parser: 'date' },
+  attendance: { label: '出席統計', en: 'ATTENDANCE', color: '#4F7A55', parser: 'kv' },
+  sergeant: { label: '糾察長時間', en: 'SERGEANT AT ARMS', color: '#56667A', parser: 'story' },
+  finance: { label: '財務報告', en: 'FINANCE', color: '#56667A', parser: 'kv' },
+  service: { label: '公益服務紀實', en: 'SERVICE IN ACTION', color: '#97604A', parser: 'story' },
+  review: { label: '上週例會紀實', en: 'MEETING REVIEW', color: '#56667A', parser: 'story' },
+  gallery: { label: '活動攝影集', en: 'PHOTO GALLERY', color: '#86713D', parser: 'story', photoFirst: true },
+  member: { label: '社友人物專訪', en: 'MEMBER SPOTLIGHT', color: '#6F5A86', parser: 'kv', photoFirst: true },
+  district: { label: '地區重要訊息', en: 'DISTRICT NEWS', color: '#48687C', parser: 'story' },
+  celebration: { label: '生日與社友祝福', en: 'CELEBRATIONS', color: '#6F5A86', parser: 'date' },
+};
+
+const IMG = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const STATUSES = ['draft', 'review', 'published', 'demo'];
+const VISIBILITY = ['public', 'members', 'excluded'];
+const str = v => (typeof v === 'string' ? v : '');
+const HTTPS = /^https:\/\/[^\s"'<>]{1,2000}$/; // 雲端儲存區的圖片網址（只接受 https）
+const img = v => (typeof v === 'string' && (IMG.test(v) || HTTPS.test(v)) ? v : '');
+
+// 把 MVP 的 JSON（club/issue/date/sections…）整理成 V0.2 共用資料契約。
+// 不修改任何內文；只補上穩定 id、順序、圖片索引與版本欄位。
+export function normalizeIssue(raw, meta = {}) {
+  if (!raw || !Array.isArray(raw.sections) || raw.sections.length > 40) throw new Error('社刊資料格式錯誤');
+  for (const s of raw.sections) {
+    if (!s || !Object.hasOwn(TYPES, s.type) || typeof s.title !== 'string' || typeof s.body !== 'string') throw new Error('模組格式錯誤');
+  }
+  // 第一輪：保留資料中已有的合法 id（重複時先出現者優先）
+  const used = new Set();
+  const ids = raw.sections.map(s => {
+    if (typeof s.id === 'string' && ID.test(s.id) && !used.has(s.id)) { used.add(s.id); return s.id; }
+    return null;
+  });
+  // 第二輪：沒有 id 的依「類型＋序號」產生，同一份資料每次結果相同
+  raw.sections.forEach((s, i) => {
+    if (ids[i]) return;
+    let n = 1, id;
+    do { id = n === 1 ? s.type : `${s.type}-${n}`; n++; } while (used.has(id));
+    used.add(id); ids[i] = id;
+  });
+
+  const assets = {};
+  if (raw.assets && typeof raw.assets === 'object') {
+    for (const [k, a] of Object.entries(raw.assets)) {
+      if (ID.test(k) && a && img(a.src)) assets[k] = { src: a.src, alt: str(a.alt) };
+    }
+  }
+  const sections = raw.sections.map((s, i) => {
+    const id = ids[i];
+    const assetIds = Array.isArray(s.assetIds) ? s.assetIds.filter(a => typeof a === 'string' && Object.hasOwn(assets, a)) : [];
+    const many = Array.isArray(s.photos) ? s.photos.filter(img).slice(0, 12) : [];
+    many.forEach((src, n) => { // 多張照片（編輯台一次選多張）
+      const aid = `${`photo-${id}`.slice(0, 36)}-${n + 1}`;
+      assets[aid] = { src, alt: '' };
+      assetIds.push(aid);
+    });
+    if (!many.length && img(s.photo)) { // 舊版單張照片欄位
+      const aid = `photo-${id}`.slice(0, 40);
+      assets[aid] = { src: s.photo, alt: '' };
+      if (!assetIds.includes(aid)) assetIds.push(aid);
+    }
+    const sourceRefs = Array.isArray(s.sourceRefs) ? s.sourceRefs.map(String) : (str(s.sourceExcerpt) ? [s.sourceExcerpt] : []);
+    return {
+      id, type: s.type, title: s.title, body: s.body, assetIds, sourceRefs, order: i,
+      approved: s.approved !== false,
+      visibility: VISIBILITY.includes(s.visibility) ? s.visibility : 'public',
+    };
+  });
+  const status = meta.status ?? raw.status;
+  return {
+    clubId: str(meta.clubId ?? raw.clubId),
+    annualProfileId: str(meta.annualProfileId ?? raw.annualProfileId),
+    versionId: str(meta.versionId ?? raw.versionId),
+    status: STATUSES.includes(status) ? status : 'draft',
+    clubName: str(raw.club), issueNo: str(raw.issue), date: str(raw.date),
+    fixed: { cover: img(raw.head), inner: img(raw.headInner), footer: img(raw.foot) },
+    warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
+    sections, assets,
+  };
+}
+
+// 公開閱讀版：由伺服器呼叫。未發行的社刊回傳 null；
+// 未核准、會員限定、排除的模組以及編輯用欄位（來源、警告）完全不送出。
+export function publicView(issue) {
+  if (!['published', 'demo'].includes(issue.status)) return null;
+  const sections = issue.sections
+    .filter(s => s.approved && s.visibility === 'public')
+    .map(({ sourceRefs, approved, visibility, ...keep }) => keep);
+  const assets = {};
+  for (const s of sections) for (const a of s.assetIds) assets[a] = issue.assets[a];
+  const { warnings, ...rest } = issue;
+  return { ...rest, sections, assets };
+}
+
+// ---------- 路由 ----------
+export function parseQuery(search) {
+  const q = new URLSearchParams(search);
+  return { mode: q.get('mode'), section: q.get('section'), page: q.get('page') };
+}
+
+export function buildSearch({ mode, section, page }) {
+  const q = new URLSearchParams();
+  if (mode === 'topic' && section) { q.set('mode', 'topic'); q.set('section', section); }
+  else if (mode === 'magazine') { q.set('mode', 'magazine'); if (page) q.set('page', page); if (section) q.set('section', section); }
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+const index = notice => ({ mode: 'index', section: null, page: null, notice });
+
+// 把網址參數對照實際內容與分頁結果，回傳真正要顯示的狀態。
+// 無效的章節或頁碼一律回到主題入口並附提示，不會顯示空白頁。
+export function resolveRoute(q, issue, pageMap) {
+  const mode = q.mode || null, section = q.section || null, page = q.page || null;
+  const has = id => issue.sections.some(s => s.id === id);
+  if (!mode) return index(null);
+  if (mode === 'topic') {
+    if (!section) return index(null);
+    if (!has(section)) return index('找不到指定的主題，已回到主題入口。');
+    return { mode: 'topic', section, page: null, notice: null };
+  }
+  if (mode === 'magazine') {
+    if (!pageMap.length) return index('本期沒有可顯示的雜誌頁面。');
+    const pg = page ? pageMap.find(p => p.pageId === page) : null;
+    if (section) {
+      if (!has(section)) return index('找不到指定的章節，已回到主題入口。');
+      const first = pageMap.find(p => p.sectionIds.includes(section));
+      if (!first) return index('此章節不在雜誌版中，已回到主題入口。');
+      if (pg && pg.sectionIds.includes(section)) return { mode, section, page: pg.pageId, notice: null };
+      return { mode, section, page: first.pageId, notice: page && !pg ? '指定的頁碼不存在，已跳至該章節所在頁。' : null };
+    }
+    if (!page) return { mode, section: null, page: pageMap[0].pageId, notice: null };
+    if (!pg) return index('找不到指定的頁碼，已回到主題入口。');
+    return { mode, section: null, page: pg.pageId, notice: null };
+  }
+  return index('不支援的閱讀模式，已回到主題入口。');
+}
+
+// 模式切換：保留目前章節。
+export function switchMode(cur, target, issue, pageMap) {
+  if (target === 'magazine') {
+    if (cur.mode === 'magazine') return cur;
+    return resolveRoute({ mode: 'magazine', section: cur.section, page: cur.page }, issue, pageMap);
+  }
+  if (cur.mode !== 'magazine') return cur.mode === 'topic' ? cur : index(null);
+  const pg = pageMap.find(p => p.pageId === cur.page);
+  const section = cur.section || pg?.sectionIds[0] || null;
+  return resolveRoute({ mode: 'topic', section }, issue, pageMap);
+}
+
+// ---------- 內容 → 區塊 ----------
+const RE_TIME = /^(\d{1,2}[:：]\d{2}(?:\s*[-–~～]\s*\d{1,2}[:：]\d{2})?)(\s+)(.+)$/;
+const RE_DATE = /^(\d{1,2}月\d{1,2}日(?:[（(][^）)]{1,4}[）)])?|\d{1,2}\/\d{1,2}(?:[（(][^）)]{1,4}[）)])?)(\s*)(.+)$/;
+const RE_KV = /^([^：:，。、！？\s]{1,10})(\s*[：:]\s*)(.+)$/;
+const RE_BYLINE = /(^|｜)\s*(文|圖|攝影|圖文|撰文)\s*[：:／/]/;
+
+// 「18:00-18:30」→ 30（分鐘）。只有單一時間或跨日等無法判斷時回傳 null，不猜測。
+function minutesOf(lead) {
+  const m = /^(\d{1,2})[:：](\d{2})\s*[-–~～]\s*(\d{1,2})[:：](\d{2})$/.exec(lead);
+  if (!m) return null;
+  const d = (m[3] * 60 + +m[4]) - (m[1] * 60 + +m[2]);
+  return d > 0 ? d : null;
+}
+
+// 把一個模組拆成可排版的小區塊。文字原樣保留，只做分欄（時間／日期／項目名）。
+export function sectionBlocks(section) {
+  const t = TYPES[section.type];
+  const sid = section.id;
+  const out = [{ kind: 'heading', sectionId: sid, type: section.type, text: section.title || t.label, keepWithNext: true }];
+  // 攝影集兩張一排（等高並排）；其他模組一張一張排
+  const one = assetId => ({ kind: 'photo', sectionId: sid, type: section.type, assetId });
+  const ids = section.assetIds;
+  let photos = ids.map(one);
+  if (section.type === 'gallery' && ids.length > 1) {
+    photos = [];
+    for (let i = 0; i < ids.length; i += 2) photos.push(ids[i + 1] ? { kind: 'photos', sectionId: sid, type: section.type, assetIds: [ids[i], ids[i + 1]] } : one(ids[i]));
+  }
+  if (t.photoFirst) out.push(...photos);
+  let lead = false; // 第一段內文會標記 first，供版型做首段樣式
+  for (const line of section.body.split('\n')) {
+    const text = line.trim();
+    if (!text) continue;
+    const base = { sectionId: sid, type: section.type };
+    const re = { time: RE_TIME, date: RE_DATE, kv: RE_KV }[t.parser];
+    const m = re ? re.exec(text) : null;
+    if (m) {
+      const row = { ...base, kind: 'row', variant: t.parser, lead: m[1], sep: m[2], text: m[3] };
+      const mins = t.parser === 'time' ? minutesOf(m[1]) : null;
+      if (mins != null) row.mins = mins;
+      out.push(row);
+    }
+    else if (t.parser === 'lyric') out.push({ ...base, kind: 'para', variant: 'lyric', text });
+    else if (text.length <= 40 && RE_BYLINE.test(text)) out.push({ ...base, kind: 'para', variant: 'byline', text });
+    else { out.push({ ...base, kind: 'para', variant: 'body', text, splittable: true, first: !lead }); lead = true; }
+  }
+  if (!t.photoFirst) out.push(...photos);
+  return out;
+}
+
+// ---------- 分頁 ----------
+// blocks：依序排列的區塊。fits(頁索引, 該頁區塊陣列) 由呼叫端提供
+//（瀏覽器用實際排版量測；測試用假高度）。回傳每頁的區塊陣列。
+// - keepWithNext：標題不會單獨留在頁尾
+// - splittable：長段落可拆到下一頁，文字一字不漏
+// - continuation：章節跨頁時，在新頁頂端插入「續」標記
+// - 章節的最後一個區塊不會單獨落到下一頁（會帶著前一個區塊一起換頁）
+export function paginate(blocks, { fits, continuation, minSplit = 8 }) {
+  const pages = [[]];
+  const queue = [...blocks];
+  const bare = p => p.every(b => b.keepWithNext);
+  const newPage = (carry, next) => {
+    const first = carry[0] ?? next, prev = pages.at(-1).at(-1); // 新頁第一個區塊、舊頁最後一個區塊
+    const page = [];
+    if (continuation && prev && first.sectionId && prev.sectionId === first.sectionId && first.kind !== 'heading') {
+      const c = continuation(first);
+      if (c) page.push(c);
+    }
+    pages.push([...page, ...carry]);
+  };
+  while (queue.length) {
+    const b = queue.shift();
+    const i = pages.length - 1;
+    const page = pages[i];
+    if (fits(i, [...page, b])) { page.push(b); continue; }
+    if (b.splittable && typeof b.text === 'string') {
+      // 二分搜尋本頁最多還放得下幾個字
+      let lo = minSplit, hi = b.text.length - 1, best = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (fits(i, [...page, { ...b, text: b.text.slice(0, mid) }])) { best = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      if (best) {
+        const head = { ...b, text: b.text.slice(0, best), splitHead: true };
+        const tail = { ...b, text: b.text.slice(best), continued: true };
+        page.push(head);
+        newPage([], tail); queue.unshift(tail);
+        continue;
+      }
+    }
+    // 本頁只有標題類區塊卻仍放不下：只能硬放（避免無限迴圈）
+    if (bare(page)) { page.push(b); continue; }
+    // 換頁；頁尾的標題跟著內容一起移到下一頁
+    const carry = [];
+    // 避免章節最後一個區塊孤零零落到下一頁：把同章節的前一個區塊一起帶過去
+    const prev = page.at(-1), lastOfSection = b.sectionId && queue[0]?.sectionId !== b.sectionId;
+    if (lastOfSection && prev.sectionId === b.sectionId && !prev.keepWithNext && !prev.splitHead && !prev.kind.startsWith('photo') && !bare(page.slice(0, -1))) carry.unshift(page.pop());
+    while (page.length && page.at(-1).keepWithNext) carry.unshift(page.pop());
+    newPage(carry, b); queue.unshift(b);
+  }
+  return pages.filter((p, i) => p.length || i === 0);
+}
+
+// 由實際分頁結果產生 pageMap（頁碼不可由 AI 猜測）。
+export function buildPageMap(pages) {
+  return pages.map((blocks, i) => {
+    const pageId = `p${i + 1}`;
+    const sectionIds = [...new Set(blocks.map(b => b.sectionId).filter(Boolean))];
+    return { pageId, pageNumber: i + 1, sectionIds, anchors: sectionIds.map(sectionId => ({ sectionId, anchorId: `${pageId}-${sectionId}` })) };
+  });
+}

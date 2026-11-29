@@ -22,6 +22,7 @@
     <script src="./club-dues.js?v=20261120"></script>
     <script src="./global-grants.js?v=20261121"></script>
     <script src="./member-portraits.js?v=20261123"></script>
+    <script src="./bulletin-desk.js?v=20261129"></script>
     <script>
         if (!window.DISTRICT) {
             console.error('找不到 district-config.js，請執行 node scripts/build-config.js');
@@ -495,6 +496,9 @@
                     </button>
                     <button id="calendarDeskBtn" onclick="openCalendarDesk()" class="hidden px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white border border-sky-700 font-bold rounded-md transition flex items-center gap-1 shadow-sm" title="新增、修改本社或地區的行程；社友會在 LINE 行事曆看到">
                         🗓️ 行事曆管理
+                    </button>
+                    <button id="bulletinDeskBtn" onclick="openBulletinDesk()" class="hidden px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white border border-teal-800 font-bold rounded-md transition flex items-center gap-1 shadow-sm" title="編輯、發行本社的每週社刊；社友會在 LINE 行事曆的例會行程上看到（需由地區系統管理者開放）">
+                        📰 社刊
                     </button>
                     <button onclick="downloadICS()" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-300 font-bold rounded-md transition flex items-center gap-1">
                         📅 加入手機/電腦行事曆 (.ics)
@@ -3013,6 +3017,7 @@
             if (typeof renderArchivePanel === 'function') renderArchivePanel(); // 歷屆備份面板（同樣只用已抓到的資料重畫）
             if (typeof duesRefreshButton === 'function') duesRefreshButton(); // 「💰 推播社費」按鈕：行事曆後台 ④-2 有開放的社才顯示（同一社 5 分鐘內只問一次雲端）
             if (typeof mpRefreshButton === 'function') mpRefreshButton(); // 「📷 大頭照」按鈕：地區設定檔 photoEnabled 且行事曆後台 ⑦ 有開放的社才顯示
+            if (typeof blRefreshButton === 'function') blRefreshButton(); // 「📰 社刊」按鈕：地區設定檔 bulletinEnabled 且雲端 bulletin_clubs 有開放的社才顯示
             if (typeof renderCheckinPanel === 'function') renderCheckinPanel(); // 活動報到面板（只用已抓到的資料重畫；換了活動才重新抓）
             if (typeof renderLinePushPanel === 'function') renderLinePushPanel(); // LINE 推播面板（只切換顯示；換了活動才重設對象清單，不會洗掉正在打的訊息）
             // 主選單與子活動的增刪只開放給最高管理員（活動主委、執秘都看不到）

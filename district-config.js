@@ -17,6 +17,7 @@ window.DISTRICT = {
   "calendarEnabled": true,
   "grantsEnabled": true,
   "photoEnabled": true,
+  "bulletinEnabled": false,
   "emailDomain": "rotary3523.org",
   "divisions": [
     {

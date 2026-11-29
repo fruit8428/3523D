@@ -301,6 +301,27 @@ supabase functions deploy fetch-bank-mail --no-verify-jwt
 
 > 每個地區的資料庫要先執行一次 `supabase/sql/club_dues.sql`。
 
+## 社刊（執秘每週編輯、發行；建置中）
+
+> 目前只在 3521 展示站開放測試；3523 尚未開放。社友在 LINE 行事曆閱讀、後台逐社開放的畫面、AI 整理都還沒完成。
+
+執秘登入後，若貴社已獲開放，快捷列會出現「📰 社刊」。點開是三個步驟的編輯台：
+
+1. **貼上資料**：選（或開）一期、填第幾次例會與日期、選這一期對應行事曆的哪一場行程，把這週的 LINE 訊息貼進來。刊頭、內頁刊頭、頁尾設定一次，之後每期自動套用。
+2. **編輯確認**：左邊是欄目，中間改標題與內容、拖曳照片，右邊即時預覽社友在手機上看到的樣子（可切 A4）。
+3. **核對發行**：勾選「我已核對」後才能發行。發行後若再修改，社友看到的仍是發行當時的內容，要重新核對並按「重新發行」才會更新。
+
+內容會自動儲存。社刊內容與照片存在雲端不公開的空間，只有本社執秘（社的登入密碼）能編輯。
+
+### 社刊資料表設定（每個地區的資料庫只需做一次）
+
+在 Supabase 的 SQL Editor 執行 `supabase/sql/bulletin.sql`（可重複執行），再重新部署雲端小程式 `line-checkin`。開放某個社使用：目前要在 SQL Editor 執行
+
+```sql
+insert into public.bulletin_clubs (club_name, enabled) values ('某某扶輪社', true)
+on conflict (club_name) do update set enabled = true, updated_at = now();
+```
+
 ## 全球獎助金查詢（找國際合作計畫）
 
 報名系統上方的快捷列有「🌍 全球獎助金」，可以查詢全世界扶輪社正在募款的全球獎助金（Global Grants）計畫，方便找合作對象。資料來自公開網站 matchinggrants.org，每週一早上自動更新一次（系統管理者也可以手動更新），畫面上方會顯示「資料更新於…」。

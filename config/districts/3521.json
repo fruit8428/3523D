@@ -17,6 +17,7 @@
   "calendarEnabled": true,
   "grantsEnabled": true,
   "photoEnabled": true,
+  "bulletinEnabled": true,
   "emailDomain": "rotary3521.org",
   "divisions": [
     {

@@ -17,6 +17,7 @@
   "calendarEnabled": false,
   "grantsEnabled": false,
   "photoEnabled": false,
+  "bulletinEnabled": false,
   "emailDomain": "rotary3481.org",
   "divisions": [
     {

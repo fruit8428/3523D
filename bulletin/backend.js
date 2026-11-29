@@ -1,0 +1,144 @@
+// 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
+// 資料存取層・雲端版：編輯台嵌在 3523 報名系統主頁裡時使用（匯出時會取代 backend.js）。
+// 不自己保管社密碼：所有請求都交給主頁的 window.blBridge.api() 代為呼叫雲端小程式 line-checkin（bulletin_desk_* 動作）。
+// 編輯台內部仍用同一種草稿格式（照片是一串網址）；這裡負責和雲端的格式互轉：
+//   - 新選的照片（data: 開頭）在儲存時逐張上傳到不公開的儲存空間，換成有期限的網址；
+//   - 內容裡只記圖片代號；這一期不再用到的圖片會從雲端刪除。
+const bridge = () => {
+  const b = window.parent !== window && window.parent.blBridge;
+  if (!b || typeof b.api !== 'function') throw new Error('請從報名系統的「📰 社刊」按鈕開啟編輯台。');
+  return b;
+};
+const ERR = {
+  CLUB_AUTH_FAILED: '無法確認貴社身分，請重新登入報名系統後再試。',
+  BULLETIN_CLUB_OFF: '貴社尚未開放社刊功能，請洽地區系統管理者。',
+  BULLETIN_CLUB_CHANGED: '報名系統目前選的社已經不是開啟編輯台時的那一社，為了避免存錯，請關閉編輯台後重新開啟。',
+  BULLETIN_TABLE_MISSING: '雲端尚未建立社刊的資料表，請系統管理者執行 supabase/sql/bulletin.sql。',
+  BULLETIN_NOT_FOUND: '找不到這一期社刊，可能已經被刪除。',
+  BULLETIN_NO_ISSUE_NO: '請先填「第幾次例會」，填好後才會開始儲存。',
+  BULLETIN_DUPLICATE_NO: '本社已經有同一個期數的社刊了。請改期數，或從上方「本社社刊」選那一期來編輯。',
+  BULLETIN_BAD_CONTENT: '內容格式不被接受（可能某一欄超過兩萬字，或欄目超過 40 個）。',
+  BULLETIN_BAD_ASSET: '內容引用了不屬於這一期的圖片，請移除該照片後重新加入。',
+  BULLETIN_BAD_IMAGE: '有一張圖片不是有效的 JPEG 或 PNG。',
+  BULLETIN_IMAGE_TOO_LARGE: '有一張圖片縮小後仍超過 1.5MB，請換一張或先自行縮小。',
+  BULLETIN_TOO_MANY_PHOTOS: '這一期的照片已達 60 張上限。',
+  BULLETIN_NOT_APPROVED: '請先勾選「我已核對內容、照片及刊頭頁尾」再發行。',
+  BULLETIN_INCOMPLETE: '發行前需要有例會日期，以及至少一個欄目。',
+  LINE_NOT_CONFIGURED: '雲端小程式尚未啟用。',
+  NETWORK: '網路連線不穩，請稍後再試。',
+};
+async function api(action, extra) {
+  const r = await bridge().api(action, extra);
+  if (!r || !r.ok) throw new Error(ERR[r && r.code] || '雲端暫時無法處理，請稍後再試。');
+  return r;
+}
+
+const FIXED = ['head', 'headInner', 'foot'];
+const isData = v => typeof v === 'string' && v.startsWith('data:image/');
+const photosOf = s => (Array.isArray(s.photos) && s.photos.length ? s.photos : s.photo ? [s.photo] : []);
+let status = { enabled: false, aiEnabled: false };
+let issues = [];                       // 本社各期的摘要
+let fixed = {};                        // 本社固定素材：{ head: { id, url } | null, … }
+const urlToId = new Map();             // 目前這一期：圖片網址 → 代號
+let issueAssets = new Set();           // 目前這一期在雲端的圖片代號
+
+const club = () => bridge().club;
+const blankDraft = () => ({ club: club(), issue: '', date: '', eventId: '', source: '', sections: [], warnings: [], approved: false, status: 'draft',
+  head: fixed.head?.url || '', headInner: fixed.headInner?.url || '', foot: fixed.foot?.url || '' });
+function remember(summary) { issues = [summary, ...issues.filter(i => i.id !== summary.id)]; }
+
+// 雲端的一期 → 編輯台的草稿。current＝這是正在編輯的那一期（要記住它的圖片對照）
+function toDraft(r, current) {
+  const it = r.issue, c = it.content || {};
+  const idToUrl = new Map(r.assets.map(a => [a.id, a.url]));
+  if (current) { urlToId.clear(); r.assets.forEach(a => urlToId.set(a.url, a.id)); issueAssets = new Set(r.assets.map(a => a.id)); }
+  return { ...blankDraft(), id: current ? it.id : undefined, issue: it.issueNo, date: it.date, eventId: it.eventId, approved: current && it.approved, status: current ? it.status : 'draft',
+    changedSincePublish: current && !!it.changedSincePublish, source: current ? c.source || '' : '', warnings: current ? c.warnings || [] : [],
+    // 上一期的照片屬於上一期，不能帶到新的一期，所以只帶文字
+    sections: (c.sections || []).map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, sourceExcerpt: current ? s.sourceExcerpt || '' : '', photos: current ? (s.assetIds || []).map(a => idToUrl.get(a)).filter(Boolean) : [] })) };
+}
+const byDate = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.updatedAt).localeCompare(String(a.updatedAt));
+
+export const backend = {
+  get club() { return club(); },
+
+  // 開啟編輯台：讀本社狀態與各期清單，預設開啟最近修改的那一期
+  async loadDraft() {
+    status = await api('bulletin_desk_status');
+    if (!status.enabled) throw new Error(ERR.BULLETIN_CLUB_OFF);
+    const list = await api('bulletin_desk_list');
+    issues = list.issues; fixed = list.fixed || {};
+    const latest = [...issues].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    if (!latest) { urlToId.clear(); issueAssets = new Set(); return { draft: blankDraft(), previous: null }; }
+    const draft = toDraft(await api('bulletin_desk_get', { id: latest.id }), true);
+    return { draft, previous: await this._previousOf(latest.id) };
+  },
+  async _previousOf(currentId) {
+    const prev = [...issues].filter(i => i.id !== currentId).sort(byDate)[0];
+    if (!prev) return null;
+    try { return toDraft(await api('bulletin_desk_get', { id: prev.id }), false); } catch { return null; }
+  },
+  listIssues: () => [...issues].sort(byDate),
+  async openIssue(id) { return toDraft(await api('bulletin_desk_get', { id }), true); },
+
+  // 開新的一期：目前這期變成「上一期」；新的一期要等填了內容、存檔時才會在雲端建立
+  async newIssue() {
+    const cur = [...issues].sort(byDate)[0];
+    const previous = cur ? await this._previousOf(null) : null;
+    urlToId.clear(); issueAssets = new Set();
+    const draft = blankDraft();
+    if (cur && /^\d+$/.test(cur.issueNo)) draft.issue = String(Number(cur.issueNo) + 1);
+    return { draft, previous };
+  },
+
+  // 儲存：上傳新圖片 → 存內容 → 刪掉不再用到的圖片。回傳 { id, replace }：這一期的代號，以及新圖片換成的雲端網址
+  async saveDraft(d) {
+    if (!String(d.issue || '').trim()) throw new Error(ERR.BULLETIN_NO_ISSUE_NO);
+    const replace = {};
+    for (const k of FIXED) {
+      if (!isData(d[k])) continue;
+      const r = await api('bulletin_desk_upload', { kind: k, image: d[k] });
+      fixed[k] = { id: r.asset.id, url: r.asset.url }; replace[d[k]] = r.asset.url;
+    }
+    const content = () => ({ source: d.source || '', warnings: d.warnings || [],
+      sections: d.sections.map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, sourceExcerpt: s.sourceExcerpt || '',
+        assetIds: [...new Set(photosOf(s).map(u => urlToId.get(replace[u] || u)).filter(Boolean))] })) });
+    const meta = () => ({ issueNo: String(d.issue).trim(), date: d.date || null, eventId: d.eventId || null });
+    let id = d.id;
+    if (!id) { const r = await api('bulletin_desk_save', { ...meta(), content: content(), approved: false }); id = r.issue.id; remember(r.issue); } // 先建立這一期，才有地方放照片
+    for (const s of d.sections) for (const u of photosOf(s)) {
+      if (!isData(u) || replace[u]) continue;
+      const r = await api('bulletin_desk_upload', { issueId: id, kind: 'photo', image: u });
+      urlToId.set(r.asset.url, r.asset.id); issueAssets.add(r.asset.id); replace[u] = r.asset.url;
+    }
+    const body = content();
+    const r = await api('bulletin_desk_save', { id, ...meta(), content: body, approved: d.approved === true });
+    remember(r.issue);
+    const used = new Set(body.sections.flatMap(s => s.assetIds));
+    for (const a of [...issueAssets]) {
+      if (used.has(a)) continue;
+      try { await api('bulletin_desk_asset_delete', { assetId: a }); } catch { /* 刪不掉不影響內容；下次儲存會再試 */ continue; }
+      issueAssets.delete(a);
+      for (const [u, x] of urlToId) if (x === a) urlToId.delete(u);
+    }
+    return { id, replace };
+  },
+
+  async publish(id) { remember((await api('bulletin_desk_publish', { id })).issue); },
+  async unpublish(id) { remember((await api('bulletin_desk_unpublish', { id })).issue); },
+
+  // 本社近期的行事曆行程（前後各 60 天），用來選「這一期對應哪一場例會」。行事曆沒開或讀不到就回空的
+  async listMeetings() {
+    const now = Date.now(), day = 86400000;
+    try {
+      const r = await api('cal_desk_list', { layer: 'club', from: new Date(now - 60 * day).toISOString(), to: new Date(now + 60 * day).toISOString() });
+      const tw = iso => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(0, 10); // 換成台灣日期
+      return (r.events || []).filter(e => e.status !== 'cancelled').map(e => ({ id: e.id, title: e.title || '', date: tw(e.start) })).sort((a, b) => b.date.localeCompare(a.date));
+    } catch { return []; }
+  },
+
+  aiStatus: async () => ({ enabled: !!status.aiEnabled, limit: status.aiLimit || 0, used: status.aiUsed || 0 }),
+  aiEdit: async () => { throw new Error('AI 整理尚未開放。'); },
+  // 閱讀頁在這裡只當作編輯台的預覽（內容由編輯台直接傳入），不會自己向雲端讀取
+  loadIssue: async () => { throw new Error('請從編輯台開啟預覽。'); },
+};
