@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue } from './core.js?v=202611291516';
-import { backend } from './backend.js?v=202611291516';
+import { TYPES, normalizeIssue } from './core.js?v=202611291558';
+import { backend } from './backend.js?v=202611291558';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -100,12 +100,20 @@ async function go(n) {
   step = n;
   render();
 }
+// 右下角的主要按鈕：步驟 1、2 是「下一步」；步驟 3 是「發行」（固定在畫面底部，畫面再矮也看得到）
+const incomplete = () => !d.club.trim() || !d.issue.trim() || !d.date || !d.sections.length;
+function syncNext() {
+  const b = $('next'), canPublish = step === 3 && !!backend.publish;
+  b.hidden = step === 3 && !canPublish;
+  b.textContent = step === 1 ? '下一步：編輯確認' : step === 2 ? '下一步：核對發行' : d.status === 'published' ? '重新發行（更新社友看到的內容）' : '發行到 LINE 行事曆';
+  b.disabled = canPublish && (incomplete() || !d.approved);
+  b.title = b.disabled ? '請先補齊必要項目並勾選「我已核對內容、照片及刊頭頁尾」' : '';
+}
 function render() {
   $('top-club').textContent = d.club || '（尚未填社名）';
   for (const b of document.querySelectorAll('.steps button')) b.setAttribute('aria-current', Number(b.dataset.step) === step ? 'step' : 'false');
   $('prev').hidden = step === 1;
-  $('next').hidden = step === 3;
-  $('next').textContent = step === 1 ? '下一步：編輯確認' : '下一步：核對發行';
+  syncNext();
   frame = null;
   $('work').replaceChildren(...(step === 1 ? step1() : step === 2 ? step2() : step3()));
 }
@@ -352,7 +360,7 @@ function step3() {
   const blocked = !d.club.trim() || !d.issue.trim() || !d.date || !d.sections.length;
   const photos = d.sections.reduce((n, s) => n + photosOf(s).length, 0);
   const chars = d.sections.reduce((n, s) => n + s.body.replace(/\s/g, '').length, 0);
-  const box = el('input', { type: 'checkbox', id: 'approved', checked: d.approved, disabled: blocked, onchange: e => { d.approved = e.target.checked; changed({ content: false }); pdf.classList.toggle('pri', d.approved); const pb = $('publish'); if (pb) pb.disabled = !d.approved; } });
+  const box = el('input', { type: 'checkbox', id: 'approved', checked: d.approved, disabled: blocked, onchange: e => { d.approved = e.target.checked; changed({ content: false }); pdf.classList.toggle('pri', d.approved); const pb = $('publish'); if (pb) pb.disabled = !d.approved; syncNext(); } });
   const pdf = el('button', { type: 'button', class: `btn${d.approved ? ' pri' : ''}`, id: 'open-a4', text: '開啟 A4 雜誌並輸出 PDF', onclick: () => openBig('a4') });
   const backup = el('button', { type: 'button', class: 'btn', text: '下載備份檔', onclick: () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }));
@@ -364,23 +372,25 @@ function step3() {
     el('div', {}, [el('h3', { text: '發行前請留意' }), todo.length ? el('ul', { class: 'warns', id: 'todo' }, todo.map(x => el('li', { text: x }))) : el('p', { class: 'hint', text: '沒有發現缺漏。' })]),
     d.warnings.length ? el('div', {}, [el('h3', { text: 'AI 整理時的提醒（請人工確認）' }), el('ul', { class: 'warns' }, d.warnings.map(x => el('li', { text: x })))]) : null,
     el('label', { class: 'check' }, [box, el('span', {}, ['我已核對內容、照片及刊頭頁尾', el('br'), el('span', { class: 'hint', text: blocked ? '請先補齊上面的必要項目，才能勾選。' : '之後只要再修改任何內容，這個勾選會自動取消，需要重新核對。' })])]),
-    el('div', { class: 'row' }, [el('button', { type: 'button', class: 'btn', id: 'open-phone', text: '開啟完整預覽（手機版）', onclick: () => openBig('phone') }), pdf, backup]),
     publishBox(blocked),
+    el('div', { class: 'row' }, [el('button', { type: 'button', class: 'btn', id: 'open-phone', text: '開啟完整預覽（手機版）', onclick: () => openBig('phone') }), pdf, backup]),
   ])])];
 }
 
+async function publishAct(fn, done) {
+  try { await flush(); if (!d.id) throw new Error('這一期還沒有儲存成功，請先確認左下角顯示「已自動儲存」。'); await fn(d.id); done(); render(); }
+  catch (e) { const m = $('pub-msg'); if (m) m.textContent = e.message; setSaveState(e.message, true); } // 左下角也顯示，確保看得到
+}
+const doPublish = () => publishAct(backend.publish, () => { d.status = 'published'; d.changedSincePublish = false; setSaveState('已發行：本社已綁定 LINE 的社友看得到這一期'); });
 // 發行（雲端版才有）：社友只看得到「已發行」的版本；發行後再修改，要重新核對並再按一次才會更新
 function publishBox(blocked) {
   if (!backend.publish) return el('div', { class: 'box' }, [el('button', { type: 'button', class: 'btn', disabled: true, text: '發行到 LINE 行事曆' }),
     el('p', { class: 'hint', text: '發行功能要從 3523 報名系統開啟編輯台才能使用。發行後，社友在 LINE 行事曆的這場例會就會看到「社刊」。' })]);
   const msg = el('p', { class: 'msg', id: 'pub-msg', role: 'status' });
   const published = d.status === 'published';
-  const act = async (fn, done) => {
-    try { await flush(); if (!d.id) throw new Error('這一期還沒有儲存成功，請先確認左下角顯示「已自動儲存」。'); await fn(d.id); done(); render(); }
-    catch (e) { msg.textContent = e.message; }
-  };
+  const act = publishAct;
   const pub = el('button', { type: 'button', class: 'btn pri', id: 'publish', disabled: blocked || !d.approved, text: published ? '重新發行（更新社友看到的內容）' : '發行到 LINE 行事曆',
-    onclick: () => act(backend.publish, () => { d.status = 'published'; d.changedSincePublish = false; setSaveState('已發行'); }) });
+    onclick: doPublish });
   const un = published ? el('button', { type: 'button', class: 'btn', id: 'unpublish', text: '取消發行', onclick: () => act(backend.unpublish, () => { d.status = 'draft'; d.changedSincePublish = false; setSaveState('已取消發行'); }) }) : null;
   const state = !published ? '尚未發行：社友目前看不到這一期。'
     : d.changedSincePublish ? '已發行，但之後有修改：社友看到的仍是發行當時的內容。重新核對後按「重新發行」才會更新。'
@@ -396,7 +406,7 @@ function publishBox(blocked) {
 // ---------- 事件與啟動 ----------
 for (const b of document.querySelectorAll('.steps button')) b.onclick = () => go(Number(b.dataset.step));
 $('prev').onclick = () => go(step - 1);
-$('next').onclick = () => go(step + 1);
+$('next').onclick = () => (step === 3 ? doPublish() : go(step + 1));
 $('new-issue').onclick = async e => {
   const b = e.currentTarget;
   if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '再按一次確定（目前這期會變成「上一期」）'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '開新的一期'; }, 6000); return; }
