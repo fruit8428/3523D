@@ -103,6 +103,10 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 .row .txt{flex:1;min-width:0}
 .row .lead .u{font-size:.82em;color:var(--muted)}
 .row .lead .d{margin:0 .05em;font:800 2.5em/1 var(--num);letter-spacing:-.04em;color:var(--accent)}
+/* 日期對齊：月份與日的數字各佔固定寬度並靠右，一位數與兩位數（1月5日／12月15日）的「月」「日」才會上下對齊 */
+.row .lead .m,.row .lead .d{display:inline-block;text-align:right;font-variant-numeric:tabular-nums}
+.row .lead .m{min-width:2.35em}
+.row .lead .d{min-width:1.16em}
 /* 分鐘數是輔助資訊：小字、灰色，不搶程序內容 */
 .row .mins{flex:none;min-width:2.8em;text-align:right;font:500 .86em/1.45 var(--num);font-variant-numeric:tabular-nums;color:var(--muted)}
 .row .mins::after{content:'分';margin-left:.15em;font:400 .85em var(--sans)}

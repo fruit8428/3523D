@@ -1,9 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611292202';
-import { backend } from './backend.js?v=202611292202';
-import { qrPath } from './qr.js?v=202611292202';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611292208';
+import { backend } from './backend.js?v=202611292208';
+import { qrPath } from './qr.js?v=202611292208';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -77,7 +77,7 @@ function renderBlock(b, where) {
     case 'row': {
       // 日期「11月25日」把「25」放大（文字順序不變）；程序表在右側加上分鐘數
       const d = b.variant === 'date' ? (/^(\d{1,2}\s*月\s*)(\d{1,2})(\s*[日號].*)$/.exec(b.lead) || /^(\d{1,2}\s*\/\s*)(\d{1,2})(.*)$/.exec(b.lead)) : null; // 「1月 5日」「1/5」都把日的數字放大
-      const lead = d ? el('span', { class: 'lead' }, [el('span', { class: 'u', text: d[1] }), el('span', { class: 'd', text: d[2] }), el('span', { class: 'u', text: d[3] })]) : el('span', { class: 'lead', text: b.lead });
+      const lead = d ? el('span', { class: 'lead' }, [el('span', { class: 'u m', text: d[1] }), el('span', { class: 'd', text: d[2] }), el('span', { class: 'u', text: d[3] })]) : el('span', { class: 'lead', text: b.lead });
       return el('div', { class: `row v-${b.variant}${tc}`, accent: t.color }, [lead, el('span', { class: 'txt', text: b.text }),
         b.mins != null && el('span', { class: 'mins', 'aria-label': `${b.mins} 分鐘`, text: String(b.mins) })].filter(Boolean));
     }
