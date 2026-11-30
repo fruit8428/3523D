@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays } from './core.js?v=202611301138';
-import { backend } from './backend.js?v=202611301138';
+import { TYPES, normalizeIssue, fixWeekdays } from './core.js?v=202611301202';
+import { backend } from './backend.js?v=202611301202';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -162,6 +162,8 @@ function step1() {
     try { previous = await backend.loadPrevious(e.target.value); render(); }
     catch (err) { msg.textContent = `讀取那一期沒有成功：${err.message}`; }
   } }, [!others.some(i => i.id === previous?.refId) && el('option', { value: '', text: '請選擇', selected: true }), ...others.map(i => el('option', { value: i.id, text: `第 ${i.issueNo} 次${i.date ? `（${i.date}）` : ''}`, selected: i.id === previous?.refId }))].filter(Boolean))]) : null;
+  const carryMsg = el('span', { class: 'hint', id: 'carry-msg', role: 'status' }); // 結果顯示在按鈕正下方，不用捲動就看得到
+  const note = t => { carryMsg.textContent = t; msg.textContent = t; };
   if (previous?.sections?.length) {
     const picks = previous.sections.map(s => ({ s, box: el('input', { type: 'checkbox', checked: ['songs', 'calendar'].includes(s.type) }) }));
     const allBtn = el('button', { type: 'button', class: 'link', id: 'carry-all', text: '全部勾選', onclick: () => { const on = picks.some(p => !p.box.checked); picks.forEach(p => { p.box.checked = on; }); allBtn.textContent = on ? '全部取消' : '全部勾選'; } });
@@ -171,10 +173,17 @@ function step1() {
       ...picks.map(({ s, box }) => el('label', {}, [box, `${TYPES[s.type].label}${s.title && s.title !== TYPES[s.type].label ? `｜${s.title}` : ''}`])),
       el('button', { type: 'button', class: 'btn small', id: 'carry', text: '帶入勾選的欄目', onclick: () => {
         const chosen = picks.filter(p => p.box.checked).map(({ s }) => ({ type: s.type, title: s.title, body: s.body, photos: photosOf(s) }));
-        if (!chosen.length) { msg.textContent = '請先勾選要帶入的欄目。'; return; }
-        d.sections.push(...chosen); ensureIds(); changed();
-        msg.textContent = `已帶入 ${chosen.length} 個欄目，請到「編輯確認」修改有變動的地方。`;
+        if (!chosen.length) { note('請先勾選要帶入的欄目。'); return; }
+        // 這一期已經有一模一樣的欄目就不再加（避免連按幾次、或在另一台裝置按過，變成重複的欄目）
+        const same = (a, b) => a.type === b.type && a.title === b.title && a.body === b.body;
+        const fresh = chosen.filter(c => !d.sections.some(x => same(x, c)));
+        const skipped = chosen.length - fresh.length;
+        if (fresh.length) { d.sections.push(...fresh); ensureIds(); changed(); }
+        picks.forEach(p => { p.box.checked = false; }); allBtn.textContent = '全部勾選';
+        note(fresh.length ? `✓ 已帶入 ${fresh.length} 個欄目${skipped ? `（另外 ${skipped} 個這一期已經有了，沒有重複加入）` : ''}。請按右下角到「編輯確認」修改有變動的地方。`
+          : `這 ${skipped} 個欄目這一期都已經有了，沒有重複加入。`);
       } }),
+      carryMsg,
     ]);
   } else carry = el('div', { class: 'box hint' }, [refPick, el('span', { text: refPick ? '請選擇要參考的期別；選了之後這裡會列出可以帶過來的欄目。' : '還沒有上一期。這一期完成後按右上角「開新的一期」，下次這裡就會列出可以直接帶過來的欄目。' })]);
 
