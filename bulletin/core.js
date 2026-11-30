@@ -315,13 +315,14 @@ export function fixWeekdays(text, refDate) {
 //   - 緊接在後的標點併入前一組，避免標點單獨掉到下一行開頭
 const CJK = '\\u4e00-\\u9fff';
 const U_BRACKET = `[（(「『《【〈][^（()）「」『』《》【】〈〉\\n]{1,16}[）)」』》】〉]`;
-const U_NAME = `[A-Z]{1,4}\\.? [A-Z][A-Za-z.'’-]*(?: [A-Z][A-Za-z.'’-]*)?(?: [${CJK}]{2,4}(?![${CJK}]))?`;
+const SP = '[^\\S\\n]+'; // 各種空白（半形、全形、不換行空白；AI 整理或從 LINE 貼上的文字常混著用）
+const U_NAME = `[A-Z]{1,4}\\.?${SP}[A-Z][A-Za-z.'’-]*(?:${SP}[A-Z][A-Za-z.'’-]*)?(?:${SP}[${CJK}]{2,4}(?![${CJK}]))?`;
 const U_TIME = `\\d{1,2}:\\d{2}(?:\\s?[-–~～]\\s?\\d{1,2}:\\d{2})?`;
 const U_ORD = `第\\s?\\d+\\s?(?:次例會|分區|年度|次|屆|期|頁|名|組|任|週|季)`;
 const U_YEARS = `\\d{2,4}\\s?[-–]\\s?\\d{2,4}\\s?年度`;
 const U_NUM = `\\d[\\d,.]*\\s?(?:[年月日號時點人元次屆歲位張本桌席％%]|分鐘)(?:\\s?\\d+\\s?[年月日號時分])*`;
 const U_TAIL = `[，。、；：！？,;:!?]*`;
-const RE_UNIT = new RegExp(`(?:\\/\\s*)?(?:${U_BRACKET}|${U_NAME}|${U_TIME}|${U_ORD}|${U_YEARS}|${U_NUM})${U_TAIL}`, 'g');
+const RE_UNIT = new RegExp(`(?:[\\/／]\\s*)?(?:${U_BRACKET}|${U_NAME}|${U_TIME}|${U_ORD}|${U_YEARS}|${U_NUM})${U_TAIL}`, 'g');
 export function wrapUnits(text) {
   const src = String(text ?? ''), out = [];
   let last = 0;
