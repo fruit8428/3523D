@@ -1,9 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap } from './core.js?v=202611302349';
-import { backend } from './backend.js?v=202611302349';
-import { qrPath } from './qr.js?v=202611302349';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap, wrapUnits } from './core.js?v=202612010012';
+import { backend } from './backend.js?v=202612010012';
+import { qrPath } from './qr.js?v=202612010012';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -12,6 +12,7 @@ function el(tag, props = {}, kids = []) {
     if (v == null || v === false) continue;
     if (k === 'class') e.className = v;
     else if (k === 'text') e.textContent = v;
+    else if (k === 'rich') e.append(...wrapUnits(v).map(u => { if (!u.keep) return u.text; const s = document.createElement('span'); s.className = 'k'; s.textContent = u.text; return s; })); // 內文：不該拆開的詞組整組換行（仍然只放純文字）
     else if (k === 'accent') e.style.setProperty('--accent', v);
     else e.setAttribute(k, v === true ? '' : v);
   }
@@ -69,16 +70,16 @@ function renderBlock(b, where) {
       const H = 'h2', solo = b.text === t.label; // 頁面唯一的 h1 是期別標題
       return el('header', { class: `h${tc}${solo ? ' solo' : ''}`, accent: t.color }, [
         el(solo ? H : 'span', { class: 'tab', text: t.label }),
-        !solo && el(H, { class: 'h-title', text: b.text }),
+        !solo && el(H, { class: 'h-title', rich: b.text }),
       ].filter(Boolean));
     }
     case 'cont': return el('p', { class: 'cont', accent: t.color, text: `（續）${b.text}` });
-    case 'para': return el('p', { class: `p v-${b.variant}${tc}${b.first ? ' first' : ''}${b.splitHead ? ' split' : ''}${b.continued ? ' continued' : ''}`, accent: t.color, text: b.text });
+    case 'para': return el('p', { class: `p v-${b.variant}${tc}${b.first ? ' first' : ''}${b.splitHead ? ' split' : ''}${b.continued ? ' continued' : ''}`, accent: t.color, rich: b.text });
     case 'row': {
       // 日期「11月25日」把「25」放大（文字順序不變）；程序表在右側加上分鐘數
       const d = b.variant === 'date' ? (/^(\d{1,2}\s*月\s*)(\d{1,2})(\s*[日號].*)$/.exec(b.lead) || /^(\d{1,2}\s*\/\s*)(\d{1,2})(.*)$/.exec(b.lead)) : null; // 「1月 5日」「1/5」都把日的數字放大
       const lead = d ? el('span', { class: 'lead' }, [el('span', { class: 'u m', text: d[1] }), el('span', { class: 'd', text: d[2] }), el('span', { class: 'u', text: d[3] })]) : el('span', { class: 'lead', text: b.lead });
-      return el('div', { class: `row v-${b.variant}${tc}`, accent: t.color }, [lead, el('span', { class: 'txt', text: b.text }),
+      return el('div', { class: `row v-${b.variant}${tc}`, accent: t.color }, [lead, el('span', { class: 'txt', rich: b.text }),
         b.mins != null && el('span', { class: 'mins', 'aria-label': `${b.mins} 分鐘`, text: String(b.mins) })].filter(Boolean));
     }
     case 'photo': return where === 'page' ? photo(b.assetId, b.type, PHOTO_W - 16, PHOTO_H) : photo(b.assetId, b.type, 700, 520);

@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays } from './core.js?v=202611302349';
-import { backend } from './backend.js?v=202611302349';
+import { TYPES, normalizeIssue, fixWeekdays } from './core.js?v=202612010012';
+import { backend } from './backend.js?v=202612010012';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {

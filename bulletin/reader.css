@@ -7,6 +7,11 @@
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:var(--paper);color:var(--ink);font:100%/1.7 var(--sans);overflow-wrap:anywhere}
+/* 換行的美觀：括號、職稱加姓名、數字加單位這類詞組整組一起換行（放不下就整組移到下一行；比整行還寬時才在裡面斷）。
+   標題兩行盡量等長，內文避免最後一行只剩一兩個字（瀏覽器不支援時維持一般換行）。 */
+.k{display:inline-block;max-width:100%;vertical-align:baseline}
+h1,h2,.h-title,.cards strong{text-wrap:balance}
+.p,.row .txt{text-wrap:pretty}
 img{max-width:100%;height:auto}
 [hidden]{display:none!important} /* 按鈕類有自己的 display 設定，沒有這一行的話 hidden 屬性會被蓋掉、畫面上仍看得到 */
 a{color:inherit}

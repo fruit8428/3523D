@@ -305,3 +305,33 @@ export function fixWeekdays(text, refDate) {
   });
   return { text: out, fixes };
 }
+
+// 換行時不該被拆開的詞組（排版用，不改任何文字）。回傳 [{ text, keep }]，全部接起來等於原文。
+// keep 的片段在畫面上會整組一起換行：放不下就整組移到下一行，而不是從中間斷開。
+//   - 括號與引號：（台北風雲社）、「扶輪頌」——內容 16 個字以內才綁，太長的照常換行
+//   - 職稱加姓名：P Charlie 林俊毅、AG Benson.、DS ID.
+//   - 數字加單位：115 年 07 月 5 日、62 人、85%、第 205 次例會、17:30–21:00、2026–27 年度
+//   - 斜線分隔的項目：「／ S Michelle 林相儀」，斜線跟著後面那一項
+//   - 緊接在後的標點併入前一組，避免標點單獨掉到下一行開頭
+const CJK = '\\u4e00-\\u9fff';
+const U_BRACKET = `[（(「『《【〈][^（()）「」『』《》【】〈〉\\n]{1,16}[）)」』》】〉]`;
+const U_NAME = `[A-Z]{1,4}\\.? [A-Z][A-Za-z.'’-]*(?: [A-Z][A-Za-z.'’-]*)?(?: [${CJK}]{2,4}(?![${CJK}]))?`;
+const U_TIME = `\\d{1,2}:\\d{2}(?:\\s?[-–~～]\\s?\\d{1,2}:\\d{2})?`;
+const U_ORD = `第\\s?\\d+\\s?(?:次例會|分區|年度|次|屆|期|頁|名|組|任|週|季)`;
+const U_YEARS = `\\d{2,4}\\s?[-–]\\s?\\d{2,4}\\s?年度`;
+const U_NUM = `\\d[\\d,.]*\\s?(?:[年月日號時點人元次屆歲位張本桌席％%]|分鐘)(?:\\s?\\d+\\s?[年月日號時分])*`;
+const U_TAIL = `[，。、；：！？,;:!?]*`;
+const RE_UNIT = new RegExp(`(?:\\/\\s*)?(?:${U_BRACKET}|${U_NAME}|${U_TIME}|${U_ORD}|${U_YEARS}|${U_NUM})${U_TAIL}`, 'g');
+export function wrapUnits(text) {
+  const src = String(text ?? ''), out = [];
+  let last = 0;
+  const push = (t, keep) => { if (t) out.push({ text: t, keep }); };
+  for (const m of src.matchAll(RE_UNIT)) {
+    if ([...m[0]].length > 24) continue;                 // 整組太長：不綁
+    push(src.slice(last, m.index), false);
+    push(m[0], true);
+    last = m.index + m[0].length;
+  }
+  push(src.slice(last), false);
+  return out;
+}
