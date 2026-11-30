@@ -274,3 +274,32 @@ export function buildPageMap(pages) {
     return { pageId, pageNumber: i + 1, sectionIds, anchors: sectionIds.map(sectionId => ({ sectionId, anchorId: `${pageId}-${sectionId}` })) };
   });
 }
+
+// 日期後面括號裡的星期（例如「12月13日（二）」）與日期不符時，改成正確的星期。
+// 年份文字裡沒有寫，所以用例會日期推算：取離例會日期最近的那一年（12 月的社刊提到 1 月，就是隔年）。
+// 只改括號裡那一個字，其餘原樣；不存在的日期、沒有例會日期、括號裡不是單一星期的都不處理。
+const WEEK = '日一二三四五六';
+const RE_WEEKDAY = /(\d{1,2})(\s*月\s*|\s*\/\s*)(\d{1,2})(\s*[日號])?(\s*[（(]\s*(?:星期|禮拜|週|周)?)([一二三四五六日天])(\s*[）)])/g;
+export function fixWeekdays(text, refDate) {
+  const ref = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(refDate || ''));
+  const src = String(text ?? '');
+  if (!ref) return { text: src, fixes: [] };
+  const refTime = Date.UTC(+ref[1], +ref[2] - 1, +ref[3]);
+  const fixes = [];
+  const out = src.replace(RE_WEEKDAY, (all, m, sep, day, suffix, open, wd, close) => {
+    if (/月/.test(sep) !== !!suffix) return all;                       // 「12月13」沒有日／號，或「12/13日」這種混寫：不處理
+    const month = +m, dd = +day;
+    let best = null;
+    for (const y of [+ref[1] - 1, +ref[1], +ref[1] + 1]) {
+      const t = new Date(Date.UTC(y, month - 1, dd));
+      if (t.getUTCMonth() !== month - 1 || t.getUTCDate() !== dd) continue; // 不存在的日期（2月30日）
+      if (!best || Math.abs(t - refTime) < Math.abs(best - refTime)) best = t;
+    }
+    if (!best) return all;
+    const right = WEEK[best.getUTCDay()];
+    if (right === wd || (right === '日' && wd === '天')) return all;
+    fixes.push({ date: `${m}${sep}${day}${suffix || ''}`.replace(/\s+/g, ''), from: wd, to: right });
+    return `${m}${sep}${day}${suffix || ''}${open}${right}${close}`;
+  });
+  return { text: out, fixes };
+}

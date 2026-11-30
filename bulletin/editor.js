@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue } from './core.js?v=202611301129';
-import { backend } from './backend.js?v=202611301129';
+import { TYPES, normalizeIssue, fixWeekdays } from './core.js?v=202611301138';
+import { backend } from './backend.js?v=202611301138';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -347,16 +347,30 @@ function renderMid() {
     el('button', { type: 'button', 'aria-label': `移除第 ${n + 1} 張照片`, text: '✕', onclick: () => { s.photos = photosOf(s).filter((_, k) => k !== n); delete s.photo; changed(); renderMid(); } }),
   ])));
 
-  midEl.replaceChildren(
+  // 改了日期，後面括號裡的星期跟著改（例如「12月13日（二）」→「（日）」）。只換一個字，游標位置不變；中文輸入法選字途中不動
+  const syncWeekdays = e => {
+    if (e.isComposing) return;
+    const r = fixWeekdays(s.body, d.date);
+    if (!r.fixes.length) return;
+    const ta = e.target, a = ta.selectionStart, b = ta.selectionEnd;
+    s.body = r.text; ta.value = r.text; ta.setSelectionRange(a, b);
+    msg.textContent = `已依日期自動更正星期：${r.fixes.map(f => `${f.date}（${f.to}）`).join('、')}。年份以例會日期 ${d.date} 推算，請核對。`;
+  };
+
+  const onBody = e => { s.body = e.target.value; syncWeekdays(e); changed(); };
+  const bodyBox = el('textarea', { id: 'body', value: s.body, oninput: onBody });
+  bodyBox.addEventListener('compositionend', onBody); // 中文輸入法選完字（瀏覽器沒有 oncompositionend 屬性，要用 addEventListener）
+
+  midEl.replaceChildren(...[
     el('div', { class: 'head' }, [el('span', { class: 'tag', accent: t.color, text: t.label }),
       el('span', { class: 'row' }, [typeSel, el('button', { type: 'button', class: 'btn small', text: '上移', disabled: i === 0, onclick: move(-1) }), el('button', { type: 'button', class: 'btn small', text: '下移', disabled: i === d.sections.length - 1, onclick: move(1) }), del])]),
     el('label', { class: 'f' }, ['標題', el('input', { type: 'text', id: 'title', value: s.title, oninput: e => { s.title = e.target.value; changed(); renderNav(); } })]),
-    el('label', { class: 'f body' }, [el('span', {}, ['內容　', el('span', { class: 'n', text: HINTS[t.parser] })]), el('textarea', { id: 'body', value: s.body, oninput: e => { s.body = e.target.value; changed(); } })]),
+    el('label', { class: 'f body' }, [el('span', {}, ['內容　', el('span', { class: 'n', text: HINTS[t.parser] })]), bodyBox]),
     el('div', {}, [el('label', { class: 'f', text: `照片${photosOf(s).length ? `（${photosOf(s).length} 張）` : ''}` }), drop, thumbs]),
     msg,
     s.sourceExcerpt ? el('div', {}, [el('label', { class: 'f', text: '原始訊息對照（AI 是根據這段分類的）' }), el('div', { class: 'src', text: s.sourceExcerpt })])
       : d.source.trim() ? el('div', {}, [el('label', { class: 'f', text: '您貼上的原始訊息（方便對照、複製）' }), el('div', { class: 'src', text: d.source })]) : null,
-  );
+  ].filter(Boolean)); // 沒有原始訊息時那一格是空的，要濾掉，否則畫面會出現「null」字樣
 }
 
 // ---------- 步驟 3：核對發行 ----------
