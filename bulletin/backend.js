@@ -89,8 +89,10 @@ export const backend = {
   async _previousOf(currentId) {
     const prev = [...issues].filter(i => i.id !== currentId).sort(byDate)[0];
     if (!prev) return null;
-    try { return toDraft(await api('bulletin_desk_get', { id: prev.id }), false); } catch { return null; }
+    try { return { ...toDraft(await api('bulletin_desk_get', { id: prev.id }), false), refId: prev.id }; } catch { return null; }
   },
+  // 指定要參考哪一期（只帶文字，不帶照片）；refId 讓編輯台知道目前參考的是哪一期
+  async loadPrevious(id) { return { ...toDraft(await api('bulletin_desk_get', { id }), false), refId: id }; },
   listIssues: () => [...issues].sort(byDate),
   async openIssue(id) { return toDraft(await api('bulletin_desk_get', { id }), true); },
 

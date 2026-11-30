@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue } from './core.js?v=202611301035';
-import { backend } from './backend.js?v=202611301035';
+import { TYPES, normalizeIssue } from './core.js?v=202611301129';
+import { backend } from './backend.js?v=202611301129';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -156,10 +156,18 @@ function step1() {
   }), el('span', { class: 'hint', text: '設定一次，之後每一期自動套用。' })]);
 
   let carry;
+  // 要參考哪一期：預設是最近的一期，也可以改選更早的（例如想拿第 999 次來改）
+  const others = backend.listIssues && backend.loadPrevious ? backend.listIssues().filter(i => i.id !== d.id) : [];
+  const refPick = others.length > 1 || (others.length === 1 && previous?.refId !== others[0].id) ? el('label', { class: 'f' }, ['要參考哪一期', el('select', { id: 'carry-from', 'aria-label': '要參考哪一期', onchange: async e => {
+    try { previous = await backend.loadPrevious(e.target.value); render(); }
+    catch (err) { msg.textContent = `讀取那一期沒有成功：${err.message}`; }
+  } }, [!others.some(i => i.id === previous?.refId) && el('option', { value: '', text: '請選擇', selected: true }), ...others.map(i => el('option', { value: i.id, text: `第 ${i.issueNo} 次${i.date ? `（${i.date}）` : ''}`, selected: i.id === previous?.refId }))].filter(Boolean))]) : null;
   if (previous?.sections?.length) {
     const picks = previous.sections.map(s => ({ s, box: el('input', { type: 'checkbox', checked: ['songs', 'calendar'].includes(s.type) }) }));
+    const allBtn = el('button', { type: 'button', class: 'link', id: 'carry-all', text: '全部勾選', onclick: () => { const on = picks.some(p => !p.box.checked); picks.forEach(p => { p.box.checked = on; }); allBtn.textContent = on ? '全部取消' : '全部勾選'; } });
     carry = el('div', { class: 'box carry' }, [
-      el('span', { class: 'hint', text: `上一期：第 ${previous.issue || '？'} 次例會` }),
+      refPick,
+      el('span', { class: 'hint' }, [`參考：第 ${previous.issue || '？'} 次例會（只帶文字，不帶照片）　`, allBtn]),
       ...picks.map(({ s, box }) => el('label', {}, [box, `${TYPES[s.type].label}${s.title && s.title !== TYPES[s.type].label ? `｜${s.title}` : ''}`])),
       el('button', { type: 'button', class: 'btn small', id: 'carry', text: '帶入勾選的欄目', onclick: () => {
         const chosen = picks.filter(p => p.box.checked).map(({ s }) => ({ type: s.type, title: s.title, body: s.body, photos: photosOf(s) }));
@@ -168,11 +176,11 @@ function step1() {
         msg.textContent = `已帶入 ${chosen.length} 個欄目，請到「編輯確認」修改有變動的地方。`;
       } }),
     ]);
-  } else carry = el('div', { class: 'box hint', text: '還沒有上一期。這一期完成後按右上角「開新的一期」，下次這裡就會列出可以直接帶過來的欄目。' });
+  } else carry = el('div', { class: 'box hint' }, [refPick, el('span', { text: refPick ? '請選擇要參考的期別；選了之後這裡會列出可以帶過來的欄目。' : '還沒有上一期。這一期完成後按右上角「開新的一期」，下次這裡就會列出可以直接帶過來的欄目。' })]);
 
   const side = el('aside', { class: 's1-side' }, [
     el('div', {}, [el('h3', { text: '本社固定素材' }), assets]),
-    el('div', {}, [el('h3', { text: '沿用上一期的內容' }), carry]),
+    el('div', {}, [el('h3', { text: '沿用之前的內容' }), carry]),
     el('div', {}, [el('h3', { text: 'AI 整理' }), el('div', { class: 'box', id: 'ai-box' }, [aiOn ? el('span', {}, [el('span', { class: 'ok', text: '✓ ' }), `本社已開放使用${aiQuota()}`]) : el('span', { text: aiInfo.note || '本社尚未開放。需要請洽地區系統管理者。' })])]),
   ]);
   return [main, side];
