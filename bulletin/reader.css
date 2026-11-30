@@ -128,8 +128,9 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 .row.t-agenda .lead{min-width:6.8em;font:600 .86em var(--num);color:var(--muted)}
 /* 04 扶輪歌詠／16 生日與社友祝福：置中 */
 .h.t-songs,.h.t-celebration{text-align:center}
-.row.t-celebration{justify-content:center}
-.row.t-celebration .txt{flex:none;max-width:100%}
+/* 壽星名單：以中線為準，日期靠右貼齊中線、名字從中線往右排，每一行的「月」「日」與名字開頭都上下對齊 */
+.row.t-celebration .lead{flex:1 1 0;text-align:right}
+.row.t-celebration .txt{flex:1 1 0;min-width:0}
 .row.t-celebration .lead .d{font-size:1.6em}
 .p.t-celebration{text-align:center}
 /* 05 社長的話：首段放大 */
