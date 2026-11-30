@@ -48,7 +48,9 @@ textarea{resize:none}
 .s1-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;padding:26px 32px;overflow:auto}
 .s1-side{flex:none;width:400px;display:flex;flex-direction:column;gap:22px;padding:26px 26px;background:var(--panel);overflow:auto}
 .meta{display:grid;grid-template-columns:2fr 1fr 1.2fr;gap:14px}
-.paste{flex:1;display:flex;flex-direction:column;min-height:240px}
+/* 視窗不夠高時整欄改用捲動，各區塊不可被壓扁（否則貼上框會疊到下面的按鈕） */
+.s1-main>*{flex-shrink:0}
+.paste{flex:1 0 auto;display:flex;flex-direction:column}
 .paste textarea{flex:1;min-height:200px}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .asset{display:grid;grid-template-columns:5.5em 1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--rule)}
