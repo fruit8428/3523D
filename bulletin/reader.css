@@ -135,6 +135,7 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 /* 03 程序表：整塊色底，右側是每項分鐘數 */
 .row.t-agenda{background:var(--panel);padding:.46em .9em;border-bottom-color:var(--rule)}
 .row.t-agenda .lead{min-width:6.8em;font:600 .86em var(--num);color:var(--muted)}
+.row.t-agenda .note{font-size:.84em;color:var(--muted)}
 /* 04 扶輪歌詠／16 生日與社友祝福：置中 */
 .h.t-songs,.h.t-celebration{text-align:center}
 /* 壽星名單：以中線為準，日期靠右貼齊中線、名字從中線往右排，每一行的「月」「日」與名字開頭都上下對齊 */
