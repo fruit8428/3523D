@@ -78,6 +78,7 @@ export function normalizeIssue(raw, meta = {}) {
     const sourceRefs = Array.isArray(s.sourceRefs) ? s.sourceRefs.map(String) : (str(s.sourceExcerpt) ? [s.sourceExcerpt] : []);
     return {
       id, type: s.type, title: s.title, body: s.body, assetIds, sourceRefs, order: i,
+      photoPos: ['before', 'after'].includes(s.photoPos) ? s.photoPos : '', // 照片位置：before＝全部放內文最前面，after＝放後面（有人名的排在對應的行），空白＝照欄目類型的預設
       approved: s.approved !== false,
       visibility: VISIBILITY.includes(s.visibility) ? s.visibility : 'public',
     };
@@ -206,7 +207,8 @@ export function sectionBlocks(section, assets = {}) {
   // 攝影集兩張一排（等高並排）；其他模組一張一張排
   const one = assetId => ({ kind: 'photo', sectionId: sid, type: section.type, assetId });
   // 有人名的照片先挑出來，等內文提到那個人時才放；攝影集維持原本的兩張一排
-  const waiting = section.type === 'gallery' ? [] : section.assetIds.filter(a => assets[a] && assets[a].name);
+  const first = section.photoPos ? section.photoPos === 'before' : !!t.photoFirst; // 執秘指定的位置優先於欄目類型的預設
+  const waiting = section.type === 'gallery' || section.photoPos === 'before' ? [] : section.assetIds.filter(a => assets[a] && assets[a].name);
   const placed = new Set();
   const ids = section.assetIds;
   let photos = ids.map(one);
@@ -239,7 +241,7 @@ export function sectionBlocks(section, assets = {}) {
       for (let i = 0; i < hits.length; i += 2) out.push(hits[i + 1] ? { kind: 'photos', ...base, assetIds: [hits[i], hits[i + 1]], named: true } : { ...one(hits[i]), named: true });
     }
   }
-  if (t.photoFirst) out.splice(mark, 0, ...rest()); else out.push(...rest());
+  if (first) out.splice(mark, 0, ...rest()); else out.push(...rest());
   return out;
 }
 

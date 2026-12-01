@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612010802';
-import { backend } from './backend.js?v=202612010802';
+import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612010816';
+import { backend } from './backend.js?v=202612010816';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -175,7 +175,7 @@ function step1() {
       el('span', { class: 'hint' }, [`參考：第 ${previous.issue || '？'} 次例會（只帶文字，不帶照片）　`, allBtn]),
       ...picks.map(({ s, box }) => el('label', {}, [box, `${TYPES[s.type].label}${s.title && s.title !== TYPES[s.type].label ? `｜${s.title}` : ''}`])),
       el('button', { type: 'button', class: 'btn small', id: 'carry', text: '帶入勾選的欄目', onclick: () => {
-        const chosen = picks.filter(p => p.box.checked).map(({ s }) => ({ type: s.type, title: s.title, body: s.body, photos: photosOf(s) }));
+        const chosen = picks.filter(p => p.box.checked).map(({ s }) => ({ type: s.type, title: s.title, body: s.body, photos: photosOf(s), photoPos: s.photoPos || '' }));
         if (!chosen.length) { note('請先勾選要帶入的欄目。'); return; }
         // 這一期已經有一模一樣的欄目就不再加（避免連按幾次、或在另一台裝置按過，變成重複的欄目）
         const same = (a, b) => a.type === b.type && a.title === b.title && a.body === b.body;
@@ -365,7 +365,12 @@ function renderMid() {
     el('button', { type: 'button', 'aria-label': `移除第 ${n + 1} 張照片`, text: '✕', onclick: () => { s.photos = photosOf(s).filter((_, k) => k !== n); if (s.photoNames) delete s.photoNames[src]; delete s.photo; changed(); renderMid(); } }),
     el('input', { type: 'text', class: 'who', 'aria-label': `第 ${n + 1} 張照片是誰`, placeholder: '這是誰？', value: s.photoNames?.[src] || '', oninput: e => setName(src, e.target.value) }),
   ])));
-  const whoHint = photosOf(s).length && s.type !== 'gallery' ? el('span', { class: 'hint', text: '照片下方填人名（檔名是人名會自動帶入），照片就會排在內文提到這個人的那一行下面；不填就排在這一欄的最後。' }) : null;
+  // 照片位置：預設依欄目類型（主講人介紹、人物專訪在前，其餘在後）；執秘可以改
+  const posNow = s.photoPos || (t.photoFirst ? 'before' : 'after');
+  const posSel = photosOf(s).length && s.type !== 'gallery' ? el('label', { class: 'f pos' }, ['照片放在哪裡', el('select', { id: 'photo-pos', 'aria-label': '照片放在哪裡', onchange: e => { s.photoPos = e.target.value; changed(); renderMid(); } }, [
+    el('option', { value: 'before', text: '內文最前面（先照片、再文字，適合個人簡歷）', selected: posNow === 'before' }),
+    el('option', { value: 'after', text: '跟著內文（有填人名的排在提到那個人的那一行下面，其餘在最後）', selected: posNow === 'after' })])]) : null;
+  const whoHint = photosOf(s).length && s.type !== 'gallery' && posNow === 'after' ? el('span', { class: 'hint', text: '照片下方填人名（檔名是人名會自動帶入），照片就會排在內文提到這個人的那一行下面；不填就排在這一欄的最後。' }) : null;
 
   // 改了日期，後面括號裡的星期跟著改（例如「12月13日（二）」→「（日）」）。只換一個字，游標位置不變；中文輸入法選字途中不動
   const syncWeekdays = e => {
@@ -386,7 +391,7 @@ function renderMid() {
       el('span', { class: 'row' }, [typeSel, el('button', { type: 'button', class: 'btn small', text: '上移', disabled: i === 0, onclick: move(-1) }), el('button', { type: 'button', class: 'btn small', text: '下移', disabled: i === d.sections.length - 1, onclick: move(1) }), del])]),
     el('label', { class: 'f' }, ['標題', el('input', { type: 'text', id: 'title', value: s.title, oninput: e => { s.title = e.target.value; changed(); renderNav(); } })]),
     el('label', { class: 'f body' }, [el('span', {}, ['內容　', el('span', { class: 'n', text: HINTS[t.parser] })]), bodyBox]),
-    el('div', {}, [el('label', { class: 'f', text: `照片${photosOf(s).length ? `（${photosOf(s).length} 張）` : ''}` }), drop, thumbs, whoHint].filter(Boolean)),
+    el('div', {}, [el('label', { class: 'f', text: `照片${photosOf(s).length ? `（${photosOf(s).length} 張）` : ''}` }), drop, thumbs, posSel, whoHint].filter(Boolean)),
     msg,
     s.sourceExcerpt ? el('div', {}, [el('label', { class: 'f', text: '原始訊息對照（AI 是根據這段分類的）' }), el('div', { class: 'src', text: s.sourceExcerpt })])
       : d.source.trim() ? el('div', {}, [el('label', { class: 'f', text: '您貼上的原始訊息（方便對照、複製）' }), el('div', { class: 'src', text: d.source })]) : null,

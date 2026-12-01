@@ -120,6 +120,11 @@ ok("讀取草稿：含原始訊息與 AI 提醒（執秘用），圖片有網址
   const g = await desk("bulletin_desk_get", { id: ID });
   ok("照片人名：存檔後讀得回來，只留這個欄目自己的照片、去掉頭尾空白", sv.ok && JSON.stringify(g.issue.content.sections[0].photoNames) === JSON.stringify({ [A1]: "阮念初" }), JSON.stringify(g.issue && g.issue.content.sections[0].photoNames));
   ok("照片人名：預覽（閱讀頁格式）的圖片帶有 name，並當作圖片的替代文字", g.preview.assets[A1].name === "阮念初" && g.preview.assets[A1].alt === "阮念初");
+  const pos = await desk("bulletin_desk_save", { id: ID, issueNo: "1670", date: "2026-11-18", eventId: EV, content: { ...before, sections: before.sections.map((s: any) => ({ ...s, photoPos: "before" })) } });
+  const gp = await desk("bulletin_desk_get", { id: ID });
+  ok("照片位置：存得進去、讀得回來，閱讀頁格式也帶著", pos.ok && gp.issue.content.sections[0].photoPos === "before" && gp.preview.sections[0].photoPos === "before");
+  const bad = await desk("bulletin_desk_save", { id: ID, issueNo: "1670", date: "2026-11-18", eventId: EV, content: { ...before, sections: before.sections.map((s: any) => ({ ...s, photoPos: "<script>" })) } });
+  ok("照片位置：不認得的值存成空白", bad.ok && (await desk("bulletin_desk_get", { id: ID })).issue.content.sections[0].photoPos === "");
   const back = await desk("bulletin_desk_save", { id: ID, issueNo: "1670", date: "2026-11-18", eventId: EV, content: before });
   ok("照片人名：不帶人名存檔就清掉（沒有人名的舊資料照常運作）", back.ok && JSON.stringify((await desk("bulletin_desk_get", { id: ID })).issue.content.sections[0].photoNames) === "{}");
 }

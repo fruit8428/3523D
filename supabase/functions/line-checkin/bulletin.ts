@@ -111,13 +111,14 @@ function cleanContent(ctx: BulletinCtx, raw: Any, ownAssets: Set<string>): Any {
     // 照片是誰（人名，通常來自檔名）：只收這個欄目自己的照片，每個名字 40 字以內。閱讀頁會把照片排在內文提到這個人的那一行下面
     const photoNames: Record<string, string> = {};
     if (s.photoNames && typeof s.photoNames === "object") for (const a of assetIds) { const n = str(s.photoNames[a], 40).trim(); if (n) photoNames[a] = n; }
-    return { id: s.id, type: s.type, title: s.title, body: s.body, assetIds, photoNames, sourceExcerpt: str(s.sourceExcerpt, 4000) };
+    const photoPos = s.photoPos === "before" || s.photoPos === "after" ? s.photoPos : "";      // 照片位置：內文最前面／跟著內文；空白＝照欄目類型的預設
+    return { id: s.id, type: s.type, title: s.title, body: s.body, assetIds, photoNames, photoPos, sourceExcerpt: str(s.sourceExcerpt, 4000) };
   });
   return { source: str(src.source, 200000), warnings: (Array.isArray(src.warnings) ? src.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500)), sections };
 }
 // 給閱讀頁的資料（與社刊前端 reader 需要的形狀相同）。只含有內容與圖片網址，不含原始訊息、AI 提醒
 function readerView(club: string, row: Any, content: Any, fixed: Any, urls: Record<string, string>, status: string): Any {
-  const sections = (content.sections || []).map((s: Any, i: number) => ({ id: s.id, type: s.type, title: s.title, body: s.body, order: i, assetIds: (s.assetIds || []).filter((a: string) => urls[a]) }));
+  const sections = (content.sections || []).map((s: Any, i: number) => ({ id: s.id, type: s.type, title: s.title, body: s.body, order: i, photoPos: s.photoPos === "before" || s.photoPos === "after" ? s.photoPos : "", assetIds: (s.assetIds || []).filter((a: string) => urls[a]) }));
   const assets: Record<string, Any> = {};
   const names: Record<string, string> = {};
   (content.sections || []).forEach((s: Any) => Object.assign(names, s.photoNames || {}));
