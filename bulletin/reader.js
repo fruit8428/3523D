@@ -1,9 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap, wrapUnits } from './core.js?v=202612010757';
-import { backend } from './backend.js?v=202612010757';
-import { qrPath } from './qr.js?v=202612010757';
+import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap, wrapUnits } from './core.js?v=202612010802';
+import { backend } from './backend.js?v=202612010802';
+import { qrPath } from './qr.js?v=202612010802';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -82,12 +82,16 @@ function renderBlock(b, where) {
       return el('div', { class: `row v-${b.variant}${tc}`, accent: t.color }, [lead, el('span', { class: 'txt', rich: b.text }),
         b.mins != null && el('span', { class: 'mins', 'aria-label': `${b.mins} 分鐘`, text: String(b.mins) })].filter(Boolean));
     }
-    case 'photo': return where === 'page' ? photo(b.assetId, b.type, PHOTO_W - 16, PHOTO_H) : photo(b.assetId, b.type, 700, 520);
+    case 'photo': { // named：這張照片對應到上一行提到的人，排在那一行下面、尺寸較小
+      const f = where === 'page' ? photo(b.assetId, b.type, PHOTO_W - 16, PHOTO_H) : photo(b.assetId, b.type, 700, 520);
+      if (f && b.named) f.classList.add('named');
+      return f;
+    }
     case 'photos': { // 並排照片：寬度依各自長寬比分配，高度自然相等，不裁切不變形
       const items = b.assetIds.map(id => issue.assets[id]).map(a => ({ a, s: a && sizes.get(a.src) })).filter(x => x.s);
       if (!items.length) return null;
       const ratio = items.reduce((t, x) => t + x.s.w / x.s.h, 0);
-      const fig = el('figure', { class: `ph-row${tc}` }, items.map(({ a, s }) => {
+      const fig = el('figure', { class: `ph-row${tc}${b.named ? ' named' : ''}` }, items.map(({ a, s }) => {
         const im = el('img', { src: a.src, alt: a.alt || '', width: s.w, height: s.h });
         im.style.flex = `${s.w / s.h} 1 0`;
         return im;
@@ -144,7 +148,7 @@ function layout() {
     flow.push({ kind: 'toc-title', sectionId: null, keepWithNext: true });
     for (const s of issue.sections) flow.push({ kind: 'toc', sectionId: null, target: s.id });
   }
-  for (const s of issue.sections) flow.push(...sectionBlocks(s));
+  for (const s of issue.sections) flow.push(...sectionBlocks(s, issue.assets));
 
   // 用真實頁面外框量測：把區塊放進去，看內容區有沒有超出
   const scratch = [shell(0, 99), shell(1, 99)];
@@ -189,7 +193,7 @@ function renderRead() {
   const plus = el('button', { class: 'ctl', type: 'button', 'aria-label': '放大文字', text: 'A＋' });
   minus.onclick = fs(-0.15); plus.onclick = fs(0.15);
   const chips = issue.sections.map(s => el('a', { href: href({ mode: 'topic', section: s.id }), accent: TYPES[s.type].color, 'data-section': s.id, text: TYPES[s.type].label }));
-  const sections = issue.sections.map(s => el('section', { class: `sec topic t-${s.type}`, id: `sec-${s.id}`, accent: TYPES[s.type].color }, sectionBlocks(s).map(b => renderBlock(b, 'read')).filter(Boolean)));
+  const sections = issue.sections.map(s => el('section', { class: `sec topic t-${s.type}`, id: `sec-${s.id}`, accent: TYPES[s.type].color }, sectionBlocks(s, issue.assets).map(b => renderBlock(b, 'read')).filter(Boolean)));
   $('view-read').replaceChildren(el('div', { class: 'col' }, [
     masthead('cover'),
     mark && el('p', { class: 'banner', text: mark }),

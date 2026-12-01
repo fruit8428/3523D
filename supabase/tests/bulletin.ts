@@ -112,6 +112,17 @@ r = await desk("bulletin_desk_upload", { kind: "head", image: PNG });
 ok("固定刊頭：再上傳會取代舊的（舊檔刪除）", r.ok && T.bulletin_clubs[0].fixed.head === r.asset.id && r.asset.id !== H1 && !T.bulletin_assets.some((x) => x.id === H1) && T.bulletin_assets.filter((x) => x.kind === "head" && x.club_name === "松山社").length === 1 && files.size === 3);
 r = await desk("bulletin_desk_get", { id: ID });
 ok("讀取草稿：含原始訊息與 AI 提醒（執秘用），圖片有網址，預覽含刊頭", r.ok && r.issue.content.source === "原始 LINE 訊息" && r.assets.length === 1 && r.assets[0].id === A1 && !!r.assets[0].url && !!r.preview.fixed.cover && r.preview.sections[0].assetIds[0] === A1 && r.preview.status === "draft");
+// 照片是誰（人名）：只收這個欄目自己的照片；存得進去、讀得回來，閱讀頁拿得到
+{
+  const before = (await desk("bulletin_desk_get", { id: ID })).issue.content;
+  const withNames = { ...before, sections: before.sections.map((s: any) => ({ ...s, photoNames: { [A1]: "  阮念初  ", [NA]: "別社的照片", x: "不存在" } })) };
+  const sv = await desk("bulletin_desk_save", { id: ID, issueNo: "1670", date: "2026-11-18", eventId: EV, content: withNames });
+  const g = await desk("bulletin_desk_get", { id: ID });
+  ok("照片人名：存檔後讀得回來，只留這個欄目自己的照片、去掉頭尾空白", sv.ok && JSON.stringify(g.issue.content.sections[0].photoNames) === JSON.stringify({ [A1]: "阮念初" }), JSON.stringify(g.issue && g.issue.content.sections[0].photoNames));
+  ok("照片人名：預覽（閱讀頁格式）的圖片帶有 name，並當作圖片的替代文字", g.preview.assets[A1].name === "阮念初" && g.preview.assets[A1].alt === "阮念初");
+  const back = await desk("bulletin_desk_save", { id: ID, issueNo: "1670", date: "2026-11-18", eventId: EV, content: before });
+  ok("照片人名：不帶人名存檔就清掉（沒有人名的舊資料照常運作）", back.ok && JSON.stringify((await desk("bulletin_desk_get", { id: ID })).issue.content.sections[0].photoNames) === "{}");
+}
 r = await desk("bulletin_desk_list");
 ok("清單：只有自己社的；含目前的固定素材", r.ok && r.issues.length === 1 && r.issues[0].issueNo === "1670" && !!r.fixed.head && r.fixed.foot === null);
 

@@ -68,7 +68,9 @@ function toDraft(r, current) {
   return { ...blankDraft(), id: current ? it.id : undefined, issue: it.issueNo, date: it.date, eventId: it.eventId, approved: current && it.approved, status: current ? it.status : 'draft',
     changedSincePublish: current && !!it.changedSincePublish, source: current ? c.source || '' : '', warnings: current ? c.warnings || [] : [],
     // 上一期的照片屬於上一期，不能帶到新的一期，所以只帶文字
-    sections: (c.sections || []).map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, sourceExcerpt: current ? s.sourceExcerpt || '' : '', photos: current ? (s.assetIds || []).map(a => idToUrl.get(a)).filter(Boolean) : [] })) };
+    sections: (c.sections || []).map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, sourceExcerpt: current ? s.sourceExcerpt || '' : '', photos: current ? (s.assetIds || []).map(a => idToUrl.get(a)).filter(Boolean) : [],
+      // 照片是誰：雲端用圖片代號記，編輯台用圖片網址記
+      photoNames: current ? Object.fromEntries(Object.entries(s.photoNames || {}).map(([a, n]) => [idToUrl.get(a), n]).filter(x => x[0])) : {} })) };
 }
 const byDate = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.updatedAt).localeCompare(String(a.updatedAt));
 
@@ -117,7 +119,8 @@ export const backend = {
     }
     const content = () => ({ source: d.source || '', warnings: d.warnings || [],
       sections: d.sections.map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, sourceExcerpt: s.sourceExcerpt || '',
-        assetIds: [...new Set(photosOf(s).map(u => urlToId.get(replace[u] || u)).filter(Boolean))] })) });
+        assetIds: [...new Set(photosOf(s).map(u => urlToId.get(replace[u] || u)).filter(Boolean))],
+        photoNames: Object.fromEntries(Object.entries(s.photoNames || {}).map(([u, n]) => [urlToId.get(replace[u] || u), n]).filter(x => x[0] && x[1])) })) });
     const meta = () => ({ issueNo: String(d.issue).trim(), date: d.date || null, eventId: d.eventId || null });
     let id = d.id;
     if (!id) { const r = await api('bulletin_desk_save', { ...meta(), content: content(), approved: false }); id = r.issue.id; remember(r.issue); } // 先建立這一期，才有地方放照片

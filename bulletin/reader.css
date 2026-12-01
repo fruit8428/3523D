@@ -120,6 +120,10 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 .ph img{display:block}
 .ph-row{display:flex;gap:8px;align-items:flex-start;margin:1em auto}
 .ph-row img{display:block;min-width:0;width:0;height:auto}
+/* 對應到人的照片：緊接在提到那個人的那一行下面，靠左、約半欄寬；同一行有兩個人就兩張並排 */
+.ph.named{width:46%;margin:.1em 0 1.1em}
+.ph.named img{width:100%;height:auto}
+.ph-row.named{width:calc(92% + 8px);margin:.1em 0 1.1em}
 
 /* 01 週例會內容大綱：本期主打，標題最大 */
 .h.t-meeting .h-title{font-size:2.35em;line-height:1.22}
@@ -193,6 +197,8 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 .pg-body>.h.t-speaker,.pg-body>.h.t-member,.pg-body>.h.t-gallery,.pg-body>.ph.t-gallery,.pg-body>.ph-row,.pg-body>.p.t-gallery{column-span:all}
 .page .h.t-meeting .h-title{font-size:2.7em}
 .page .ph,.page .ph-row{margin-block:.6em 1em}
+.page .ph.named,.page .ph-row.named{margin-block:.1em .9em}
+.pg-body>.ph-row.named{column-span:none}
 .pg-body>:first-child{margin-top:0}
 .pg-body [id]{scroll-margin-top:4rem}
 .page .ph-mast,.page .ph-foot{padding:4mm 12mm}

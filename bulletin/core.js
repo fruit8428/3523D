@@ -57,7 +57,7 @@ export function normalizeIssue(raw, meta = {}) {
   const assets = {};
   if (raw.assets && typeof raw.assets === 'object') {
     for (const [k, a] of Object.entries(raw.assets)) {
-      if (ID.test(k) && a && img(a.src)) assets[k] = { src: a.src, alt: str(a.alt) };
+      if (ID.test(k) && a && img(a.src)) assets[k] = { src: a.src, alt: str(a.alt), name: str(a.name).slice(0, 40) };
     }
   }
   const sections = raw.sections.map((s, i) => {
@@ -66,7 +66,8 @@ export function normalizeIssue(raw, meta = {}) {
     const many = Array.isArray(s.photos) ? s.photos.filter(img).slice(0, 12) : [];
     many.forEach((src, n) => { // 多張照片（編輯台一次選多張）
       const aid = `${`photo-${id}`.slice(0, 36)}-${n + 1}`;
-      assets[aid] = { src, alt: '' };
+      const name = s.photoNames && typeof s.photoNames === 'object' ? str(s.photoNames[src]).trim().slice(0, 40) : ''; // 這張照片是誰（通常來自檔名）
+      assets[aid] = { src, alt: name, name };
       assetIds.push(aid);
     });
     if (!many.length && img(s.photo)) { // 舊版單張照片欄位
@@ -179,19 +180,42 @@ function minutesOf(lead) {
 }
 
 // 把一個模組拆成可排版的小區塊。文字原樣保留，只做分欄（時間／日期／項目名）。
-export function sectionBlocks(section) {
+// 檔名 → 人名：去掉資料夾、副檔名、「(1)」「-2」這類重複編號，底線換成空白。相機或截圖自動取的檔名不當成人名。
+export function photoLabel(fileName) {
+  let n = String(fileName ?? '').split(/[\\/]/).pop().replace(/\.[A-Za-z0-9]{2,5}$/, '').replace(/_/g, ' ').replace(/\s*\(\d+\)$/, '').replace(/[\s-]+\d{1,2}$/, '').trim();
+  if (!n || !/[A-Za-z\u4e00-\u9fff]/.test(n)) return '';
+  if (/^(img|dsc|dscn|dscf|pxl|mvimg|image|photo|pic|picture|screenshot|line|s|p|wechat|messageimage|未命名|截圖|螢幕截圖|螢幕快照|照片|圖片|下載)[\s\d_.:-]*(上午|下午)?[\s\d_.:-]*$/i.test(n)) return '';
+  return n.slice(0, 40);
+}
+// 這一行有沒有提到這個人：整個名字出現，或名字裡的中文姓名（兩個字以上）出現。空白與大小寫不計
+// 回傳名字在這一行出現的位置（沒提到回傳 -1），一行有兩個人時照出現的先後排照片
+function mentions(name, text) {
+  const flat = x => String(x).replace(/\s+/g, '').toLowerCase();
+  const n = flat(name), t = flat(text);
+  if (!n) return -1;
+  if (t.includes(n)) return t.indexOf(n);
+  const k = String(name).split(/[^A-Za-z\u4e00-\u9fff]+/).find(k => /^[\u4e00-\u9fff]{2,}$/.test(k) && t.includes(k));
+  return k ? t.indexOf(k) : -1;
+}
+
+// assets：這一期的圖片（issue.assets）。圖片有 name（人名）時，會排在內文第一次提到這個人的那一行後面
+export function sectionBlocks(section, assets = {}) {
   const t = TYPES[section.type];
   const sid = section.id;
   const out = [{ kind: 'heading', sectionId: sid, type: section.type, text: section.title || t.label, keepWithNext: true }];
   // 攝影集兩張一排（等高並排）；其他模組一張一張排
   const one = assetId => ({ kind: 'photo', sectionId: sid, type: section.type, assetId });
+  // 有人名的照片先挑出來，等內文提到那個人時才放；攝影集維持原本的兩張一排
+  const waiting = section.type === 'gallery' ? [] : section.assetIds.filter(a => assets[a] && assets[a].name);
+  const placed = new Set();
   const ids = section.assetIds;
   let photos = ids.map(one);
   if (section.type === 'gallery' && ids.length > 1) {
     photos = [];
     for (let i = 0; i < ids.length; i += 2) photos.push(ids[i + 1] ? { kind: 'photos', sectionId: sid, type: section.type, assetIds: [ids[i], ids[i + 1]] } : one(ids[i]));
   }
-  if (t.photoFirst) out.push(...photos);
+  const rest = () => photos.filter(p => !(p.kind === 'photo' && placed.has(p.assetId)));
+  const mark = out.length; // 沒對到人的照片，照舊放在內文之前（主打照片的欄目）或之後
   let lead = false; // 第一段內文會標記 first，供版型做首段樣式
   for (const line of section.body.split('\n')) {
     const text = line.trim();
@@ -208,8 +232,14 @@ export function sectionBlocks(section) {
     else if (t.parser === 'lyric') out.push({ ...base, kind: 'para', variant: 'lyric', text });
     else if (text.length <= 40 && RE_BYLINE.test(text)) out.push({ ...base, kind: 'para', variant: 'byline', text });
     else { out.push({ ...base, kind: 'para', variant: 'body', text, splittable: true, first: !lead }); lead = true; }
+    const hits = waiting.filter(a => !placed.has(a)).map(a => [a, mentions(assets[a].name, text)]).filter(x => x[1] >= 0).sort((x, y) => x[1] - y[1]).map(x => x[0]);
+    if (hits.length) {
+      hits.forEach(a => placed.add(a));
+      const line = out.at(-1); line.keepWithNext = true; delete line.splittable; // 文字和它的照片不分到不同頁
+      for (let i = 0; i < hits.length; i += 2) out.push(hits[i + 1] ? { kind: 'photos', ...base, assetIds: [hits[i], hits[i + 1]], named: true } : { ...one(hits[i]), named: true });
+    }
   }
-  if (!t.photoFirst) out.push(...photos);
+  if (t.photoFirst) out.splice(mark, 0, ...rest()); else out.push(...rest());
   return out;
 }
 

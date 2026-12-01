@@ -108,7 +108,10 @@ function cleanContent(ctx: BulletinCtx, raw: Any, ownAssets: Set<string>): Any {
     seen.add(s.id);
     const assetIds: string[] = Array.isArray(s.assetIds) ? s.assetIds.map(String) : [];
     if (assetIds.length > MAX_PHOTOS_PER_SECTION || assetIds.some((a) => !ownAssets.has(a))) ctx.fail("BULLETIN_BAD_ASSET");
-    return { id: s.id, type: s.type, title: s.title, body: s.body, assetIds, sourceExcerpt: str(s.sourceExcerpt, 4000) };
+    // 照片是誰（人名，通常來自檔名）：只收這個欄目自己的照片，每個名字 40 字以內。閱讀頁會把照片排在內文提到這個人的那一行下面
+    const photoNames: Record<string, string> = {};
+    if (s.photoNames && typeof s.photoNames === "object") for (const a of assetIds) { const n = str(s.photoNames[a], 40).trim(); if (n) photoNames[a] = n; }
+    return { id: s.id, type: s.type, title: s.title, body: s.body, assetIds, photoNames, sourceExcerpt: str(s.sourceExcerpt, 4000) };
   });
   return { source: str(src.source, 200000), warnings: (Array.isArray(src.warnings) ? src.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500)), sections };
 }
@@ -116,7 +119,9 @@ function cleanContent(ctx: BulletinCtx, raw: Any, ownAssets: Set<string>): Any {
 function readerView(club: string, row: Any, content: Any, fixed: Any, urls: Record<string, string>, status: string): Any {
   const sections = (content.sections || []).map((s: Any, i: number) => ({ id: s.id, type: s.type, title: s.title, body: s.body, order: i, assetIds: (s.assetIds || []).filter((a: string) => urls[a]) }));
   const assets: Record<string, Any> = {};
-  sections.forEach((s: Any) => s.assetIds.forEach((a: string) => { assets[a] = { src: urls[a], alt: "" }; }));
+  const names: Record<string, string> = {};
+  (content.sections || []).forEach((s: Any) => Object.assign(names, s.photoNames || {}));
+  sections.forEach((s: Any) => s.assetIds.forEach((a: string) => { const name = typeof names[a] === "string" ? names[a] : ""; assets[a] = { src: urls[a], alt: name, name }; }));
   const f = fixed || {};
   return {
     clubId: club, clubName: club, issueNo: row.issue_no, date: row.meeting_date || "", annualProfileId: "", versionId: row.published_at || row.updated_at || "", status,

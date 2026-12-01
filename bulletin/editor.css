@@ -78,7 +78,8 @@ textarea{resize:none}
 .drop.over{background:var(--panel);border-color:var(--head)}
 .drop input{position:absolute;opacity:0;width:1px;height:1px}
 .thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.thumbs figure{margin:0;position:relative}
+.thumbs figure{margin:0;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.thumbs .who{width:7.5em;margin:0;padding:3px 6px;font-size:13px}
 .thumbs img{display:block;height:64px;width:auto;border:1px solid var(--rule)}
 .thumbs button{position:absolute;right:0;top:0;min-width:24px;height:24px;border:0;background:rgba(40,50,46,.85);color:#fff;font-size:13px;line-height:1}
 .src{padding:10px 14px;background:var(--panel);font-size:13px;line-height:1.7;color:#4a544c;white-space:pre-wrap;max-height:9em;overflow:auto}

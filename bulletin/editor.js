@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays } from './core.js?v=202612010757';
-import { backend } from './backend.js?v=202612010757';
+import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612010802';
+import { backend } from './backend.js?v=202612010802';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -80,7 +80,10 @@ function applySaved(res) {
   const map = res.replace || {};
   if (!Object.keys(map).length) return;
   for (const k of ['head', 'headInner', 'foot']) if (map[d[k]]) d[k] = map[d[k]];
-  for (const s of d.sections) { if (Array.isArray(s.photos)) s.photos = s.photos.map(u => map[u] || u); if (map[s.photo]) s.photo = map[s.photo]; }
+  for (const s of d.sections) {
+    if (Array.isArray(s.photos)) s.photos = s.photos.map(u => map[u] || u); if (map[s.photo]) s.photo = map[s.photo];
+    if (s.photoNames) s.photoNames = Object.fromEntries(Object.entries(s.photoNames).map(([u, n]) => [map[u] || u, n])); // 照片換成雲端網址後，人名跟著換過去
+  }
   // 畫面上已經顯示的縮圖也換成雲端網址（不重畫整個表單，以免打字中的游標跳掉）
   for (const im of document.querySelectorAll('.thumbs img, .asset img')) { const next = map[im.getAttribute('src')]; if (next) im.src = next; }
 }
@@ -342,8 +345,13 @@ function renderMid() {
   const addPhotos = async files => {
     try {
       const list = [...photosOf(s)];
-      for (const f of files) { if (list.length >= 12) { msg.textContent = '每個欄目最多 12 張照片，多的沒有加入。'; break; } list.push(await readImage(f)); }
-      s.photos = list; delete s.photo; changed(); renderMid();
+      const names = { ...(s.photoNames || {}) };
+      for (const f of files) {
+        if (list.length >= 12) { msg.textContent = '每個欄目最多 12 張照片，多的沒有加入。'; break; }
+        const u = await readImage(f); list.push(u);
+        const who = photoLabel(f.name); if (who) names[u] = who; // 檔名是人名的話記下來，照片會排在內文提到這個人的那一行下面
+      }
+      s.photos = list; s.photoNames = names; delete s.photo; changed(); renderMid();
     } catch (e) { msg.textContent = e.message; }
   };
   const file = el('input', { type: 'file', accept: 'image/png,image/jpeg', multiple: true, id: 'photos', onchange: e => addPhotos(e.target.files) });
@@ -351,10 +359,13 @@ function renderMid() {
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); addPhotos(e.dataTransfer.files); };
+  const setName = (src, v) => { const names = { ...(s.photoNames || {}) }; if (v.trim()) names[src] = v.trim().slice(0, 40); else delete names[src]; s.photoNames = names; changed(); };
   const thumbs = el('div', { class: 'thumbs' }, photosOf(s).map((src, n) => el('figure', {}, [
     el('img', { src, alt: `第 ${n + 1} 張照片` }),
-    el('button', { type: 'button', 'aria-label': `移除第 ${n + 1} 張照片`, text: '✕', onclick: () => { s.photos = photosOf(s).filter((_, k) => k !== n); delete s.photo; changed(); renderMid(); } }),
+    el('button', { type: 'button', 'aria-label': `移除第 ${n + 1} 張照片`, text: '✕', onclick: () => { s.photos = photosOf(s).filter((_, k) => k !== n); if (s.photoNames) delete s.photoNames[src]; delete s.photo; changed(); renderMid(); } }),
+    el('input', { type: 'text', class: 'who', 'aria-label': `第 ${n + 1} 張照片是誰`, placeholder: '這是誰？', value: s.photoNames?.[src] || '', oninput: e => setName(src, e.target.value) }),
   ])));
+  const whoHint = photosOf(s).length && s.type !== 'gallery' ? el('span', { class: 'hint', text: '照片下方填人名（檔名是人名會自動帶入），照片就會排在內文提到這個人的那一行下面；不填就排在這一欄的最後。' }) : null;
 
   // 改了日期，後面括號裡的星期跟著改（例如「12月13日（二）」→「（日）」）。只換一個字，游標位置不變；中文輸入法選字途中不動
   const syncWeekdays = e => {
@@ -375,7 +386,7 @@ function renderMid() {
       el('span', { class: 'row' }, [typeSel, el('button', { type: 'button', class: 'btn small', text: '上移', disabled: i === 0, onclick: move(-1) }), el('button', { type: 'button', class: 'btn small', text: '下移', disabled: i === d.sections.length - 1, onclick: move(1) }), del])]),
     el('label', { class: 'f' }, ['標題', el('input', { type: 'text', id: 'title', value: s.title, oninput: e => { s.title = e.target.value; changed(); renderNav(); } })]),
     el('label', { class: 'f body' }, [el('span', {}, ['內容　', el('span', { class: 'n', text: HINTS[t.parser] })]), bodyBox]),
-    el('div', {}, [el('label', { class: 'f', text: `照片${photosOf(s).length ? `（${photosOf(s).length} 張）` : ''}` }), drop, thumbs]),
+    el('div', {}, [el('label', { class: 'f', text: `照片${photosOf(s).length ? `（${photosOf(s).length} 張）` : ''}` }), drop, thumbs, whoHint].filter(Boolean)),
     msg,
     s.sourceExcerpt ? el('div', {}, [el('label', { class: 'f', text: '原始訊息對照（AI 是根據這段分類的）' }), el('div', { class: 'src', text: s.sourceExcerpt })])
       : d.source.trim() ? el('div', {}, [el('label', { class: 'f', text: '您貼上的原始訊息（方便對照、複製）' }), el('div', { class: 'src', text: d.source })]) : null,
