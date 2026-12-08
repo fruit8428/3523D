@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612082348';
-import { backend } from './backend.js?v=202612082348';
+import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612090002';
+import { backend } from './backend.js?v=202612090002';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -260,7 +260,7 @@ async function runAIUpdate(msg, btn) {
     const fresh = x.sections.map(s => ({ type: s.type, title: s.title, body: s.body, sourceExcerpt: typeof s.sourceExcerpt === 'string' ? s.sourceExcerpt : '' }));
     d.sections.push(...fresh);
     const warns = Array.isArray(x.warnings) ? x.warnings.map(String) : [];
-    d.warnings = [...warns, ...d.warnings.filter(w => !warns.includes(w))].slice(0, 50); // 這次的提醒排最前面，之前的保留
+    d.warnings = warns.slice(0, 50); // 只保留這一次的提醒（使用者 2026-12-09 決定：累積起來太多，之前的已經核對過）
     d.aiLen = d.source.length;
     ensureIds();
     if (!names.length && !fresh.length) { changed(); render(); $('s1-msg').textContent = `AI 沒有找到需要更新的地方。${warns.length ? '說明：' + warns.join('；') : ''}`; return; }
