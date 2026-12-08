@@ -457,7 +457,7 @@ async function startPart(why) {
   if (part === 0) {
     try { T.meta.trackSettings = track.getSettings(); T.meta.micLabel = track.label; } catch (e) {}
   }
-  track.onmute = function () { T.mutedAt = Date.now(); guideSawCall(); log('warn', '麥克風被系統靜音（常見於來電、或別的 App 佔用麥克風）'); };
+  track.onmute = function () { T.mutedAt = Date.now(); flushNow(); guideSawCall(); log('warn', '麥克風被系統靜音（常見於來電、或別的 App 佔用麥克風）'); };
   track.onunmute = function () {
     T.mutedAt = 0; log('good', '麥克風恢復收音');
     // 電話結束的訊號：正在等待恢復的話，馬上重開，不等定時重試
@@ -494,6 +494,9 @@ async function startPart(why) {
   wakeOn(); refreshUI();
 }
 
+function flushNow() {
+  try { if (T.rec && T.rec.state === 'recording') T.rec.requestData(); } catch (e) {}
+}
 function currentActiveMs() { return T.activeMs + (T.state === 'rec' && T.runFrom ? Date.now() - T.runFrom : 0); }
 function closeRun() { if (T.runFrom) { T.activeMs += Date.now() - T.runFrom; T.runFrom = 0; } }
 
@@ -624,7 +627,7 @@ function newSessionId() {
     '-' + ENV.osTag + '-' + (ENV.inLine ? 'line' : 'web') + '-' + Math.random().toString(36).slice(2, 6);
 }
 function saveActive() {
-  try { localStorage.setItem('mt_active', JSON.stringify({ session: T.session, part: T.part, startedAt: T.startedAt, meta: T.meta, activeMs: currentActiveMs(), breaks: T.breaks, made: T.made, up: T.up, gi: G.i })); } catch (e) {}
+  try { localStorage.setItem('mt_active', JSON.stringify({ session: T.session, part: T.part, startedAt: T.startedAt, meta: T.meta, activeMs: currentActiveMs(), breaks: T.breaks, made: T.made, up: T.up, gi: G.i >= 0 ? G.i : (T.resumeGi || 0) })); } catch (e) {}
 }
 function readActive() { try { return JSON.parse(localStorage.getItem('mt_active') || 'null'); } catch (e) { return null; } }
 
@@ -659,7 +662,7 @@ async function startTest(resume) {
   if (T.meta.type === 'short' || T.meta.type === 'call') {
     GUIDE = T.meta.type === 'call' ? GUIDE_CALL : GUIDE_SHORT;
     $('recTip').classList.add('hide'); $('markBox').classList.add('hide');
-    guideShow(resume ? (readActive() || {}).gi || 0 : 0);
+    guideShow(resume ? T.resumeGi || 0 : 0);
   } else {
     $('recTip').innerHTML = '錄音中請<b>不要鎖螢幕、不要切換 App、不要接電話</b>，手機請插著充電線。';
   }
@@ -730,7 +733,7 @@ function checkOldTest() {
 function resumeOldTest() {
   var a = readActive(); if (!a) return;
   T.session = a.session; T.part = a.part; T.startedAt = a.startedAt; T.meta = a.meta || {};
-  T.activeMs = a.activeMs || 0; T.breaks = (a.breaks || 0) + 1; T.made = a.made || 0; T.up = a.up || 0;
+  T.activeMs = a.activeMs || 0; T.breaks = (a.breaks || 0) + 1; T.made = a.made || 0; T.up = a.up || 0; T.resumeGi = a.gi > 0 ? a.gi : 0;
   try { var old = JSON.parse(localStorage.getItem('mt_log_' + a.session) || 'null'); if (old) { T.events = old.events || []; T.chunks = old.chunks || []; } } catch (e) {}
   log('warn', '頁面被關閉或重新載入過；使用者選擇接續錄音');
   startTest(true);
@@ -810,9 +813,9 @@ document.addEventListener('visibilitychange', function () {
       if (T.state === 'rec' && (!T.rec || T.rec.state === 'inactive' || !T.stream || T.stream.getAudioTracks()[0].readyState !== 'live')) broken('回到頁面時發現錄音已停止');
       else if (T.state === 'broken' && !recovering) { T.lastRecoverTry = Date.now(); autoRecover('回到頁面'); }
     }, 800);
-  } else { saveActive(); flushLog(true); }
+  } else { flushNow(); saveActive(); flushLog(true); }
 });
-window.addEventListener('pagehide', function () { if (T.state !== 'idle' && T.state !== 'done') { log('warn', '頁面被隱藏或即將關閉（pagehide）'); saveActive(); flushLog(true); } });
+window.addEventListener('pagehide', function () { if (T.state !== 'idle' && T.state !== 'done') { log('warn', '頁面被隱藏或即將關閉（pagehide）'); flushNow(); saveActive(); flushLog(true); } });
 window.addEventListener('pageshow', function (e) { if (e.persisted && T.state !== 'idle') log('info', '頁面從背景快取恢復'); });
 document.addEventListener('freeze', function () { log('warn', '頁面被系統凍結（freeze）'); });
 document.addEventListener('resume', function () { log('info', '頁面解除凍結（resume）'); });
