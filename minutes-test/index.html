@@ -458,7 +458,11 @@ async function startPart(why) {
     try { T.meta.trackSettings = track.getSettings(); T.meta.micLabel = track.label; } catch (e) {}
   }
   track.onmute = function () { T.mutedAt = Date.now(); guideSawCall(); log('warn', '麥克風被系統靜音（常見於來電、或別的 App 佔用麥克風）'); };
-  track.onunmute = function () { T.mutedAt = 0; log('good', '麥克風恢復收音'); };
+  track.onunmute = function () {
+    T.mutedAt = 0; log('good', '麥克風恢復收音');
+    // 電話結束的訊號：正在等待恢復的話，馬上重開，不等定時重試
+    if (T.state === 'broken' && T.stream === stream) { T.lastRecoverTry = Date.now(); setTimeout(function () { recover('自動恢復・麥克風回來了'); }, 300); }
+  };
   track.onended = function () { if (T.stream === stream) broken('麥克風被系統收回'); };
 
   var opts = { audioBitsPerSecond: BITRATE }; if (MIME) opts.mimeType = MIME;
@@ -483,7 +487,7 @@ async function startPart(why) {
   rec.onresume = function () { if (T.rec === rec && !T.userPaused) log('good', '錄音由系統恢復'); };
   rec.start(SLICE_MS);
   setupMeter(stream);
-  T.lastChunkAt = Date.now(); T.silentFrom = 0; T.mutedAt = 0;
+  T.lastChunkAt = Date.now(); T.silentFrom = 0; T.mutedAt = 0; T.partAt = Date.now();
   T.state = 'rec'; T.userPaused = false; T.runFrom = Date.now();
   saveActive();
   log(part === 0 ? 'info' : 'good', (part === 0 ? '開始錄音' : '重新開始錄音（第 ' + (part + 1) + ' 段，' + why + '）') + '・格式 ' + (rec.mimeType || MIME || '預設'));
@@ -501,7 +505,7 @@ function broken(reason) {
   log('warn', '錄音中斷：' + reason);
   $('brokenText').textContent = '錄音中斷了（' + reason + '）';
   refreshUI(); flushLog(true);
-  T.lastRecoverTry = Date.now() - 6500; // 約 1.5 秒後由定時檢查自動重試；失敗的話每 8 秒再試
+  T.lastRecoverTry = Date.now() - 3500; // 約 1.5 秒後由定時檢查自動重試；失敗的話每 5 秒再試
 }
 var recovering = false;
 async function recover(how) {
@@ -515,12 +519,13 @@ async function recover(how) {
     var tr = T.stream && T.stream.getAudioTracks()[0];
     if (tr && tr.muted) {
       // 麥克風還被電話或別的 App 佔著：這一段是空的，收掉，等一下再試
-      log('warn', '麥克風仍被佔用（電話可能還沒結束），稍後自動再試');
+      // 這一段是空的，錄音器收掉；麥克風先留著不關，等它發出「恢復」的訊號（電話掛斷）就立刻重開
+      if (!T.busyLogged) { log('warn', '麥克風仍被佔用（電話還沒結束），等電話結束後自動恢復'); T.busyLogged = true; }
       closeRun(); T.state = 'broken';
       try { var dead = T.rec; T.rec = null; if (dead && dead.state !== 'inactive') dead.stop(); } catch (e2) {}
-      closeMic();
       return false;
     }
+    T.busyLogged = false;
     return true;
   } catch (e) {
     log('warn', how + '恢復失敗：' + (e && e.name || e));
@@ -764,9 +769,9 @@ setInterval(function () {
   // 回到頁面 3 秒後麥克風還是靜音，就當作中斷，重新開一段。
   if (T.state === 'rec' && seen && T.stream) {
     var trk = T.stream.getAudioTracks()[0];
-    if (trk && trk.muted && now - Math.max(T.mutedAt || 0, T.visibleAt) > 3000) { broken('麥克風被靜音後沒有恢復（常見於接完電話）'); return; }
+    if (trk && trk.muted && now - Math.max(T.mutedAt || 0, T.visibleAt, T.partAt || 0) > 3000) { broken('麥克風被靜音後沒有恢復（常見於接完電話）'); return; }
   }
-  if (T.state === 'broken' && seen && !recovering && now - (T.lastRecoverTry || 0) > 8000) { T.lastRecoverTry = now; autoRecover('定時重試'); }
+  if (T.state === 'broken' && seen && !recovering && now - (T.lastRecoverTry || 0) > 5000) { T.lastRecoverTry = now; autoRecover('定時重試'); }
   var level = 0;
   if (T.analyser && T.state === 'rec') {
     T.analyser.getFloatTimeDomainData(T.meterBuf);

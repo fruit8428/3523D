@@ -109,6 +109,8 @@ async function main() {
     const list = parts[p].sort((a, b) => a.seq - b.seq);
     const missing = [];
     for (let i = 0; i <= list[list.length - 1].seq; i++) if (!list.find((c) => c.seq === i)) missing.push(i);
+    // 重開麥克風但電話還沒掛斷時，會留下只有檔頭、沒有聲音的空段，不用解碼
+    if (list.reduce((n, c) => n + c.size, 0) < 2048) { console.log(`第 ${Number(p) + 1} 段：空的（麥克風當時還被佔用）`); continue; }
     const joined = path.join(dir, `joined-p${p}.${list[0].ext}`);
     fs.writeFileSync(joined, Buffer.concat(list.map((c) => fs.readFileSync(path.join(dir, c.name)))));
     const info = parseDecode(decodeInfo(joined));
