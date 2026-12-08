@@ -233,6 +233,15 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 - **照片顯示用 Google 網頁的網址，不是官方 API**（2026-11-22 用攝影師的公開資料夾實測可用，但 Google 改版可能失效）：縮圖／大圖 `https://drive.google.com/thumbnail?id=<file>&sz=w400|w1600`、原圖 `…/thumbnail?id=<file>&sz=s0`（直接顯示）或 `https://drive.google.com/uc?export=download&id=<file>`（下載檔案）。**手機存原圖的做法**（使用者 2026-11-22 回報「下載的照片畫質很差」後改的）：放大檢視為了快只載 1600 的圖，長按存下來就是縮小版；所以手機上的按鈕是「載入原圖」（`mypDownload()` 把畫面上的圖換成 `sz=s0` 的原圖，再提示長按儲存；`mypOpenOutside()` 是長按沒反應時改用外部瀏覽器開啟），電腦才是直接下載。`mypIsMobile()` 判斷。臉部特寫＝`mypCrop()` 用 `face` 比例把大圖移到只露出那張臉。檔案代號先過 `mypOk()` 才組網址。
 - 測試：`deno run --no-check --node-modules-dir=none -A supabase/tests/photo_jobs.ts`（40 項，假資料庫、假 LINE、假 GitHub）、`node check_photo_jobs.js`（需 8000 埠，38 項）。**尚未有真實比對結果跑過整個流程**（運算程式還沒寫）。
 
+### 會議記錄（2026-12-08，目前只做 Phase 0 可行性實測；規格 `會議記錄.md`、整理規則 `skills/rotary-meeting-minutes/SKILL.md`）
+
+分支 `meeting-minutes`，工作資料夾是另一個 worktree `../3523報名表-會議記錄`（主資料夾同時在做社刊，不要在主資料夾切到這個分支）。**Phase 0 的東西都是原型，不可併進 `main`**（GitHub Pages 會把整個 repo 公開）。
+- **錄音實測頁** `minutes-test/index.html`：獨立一頁，不登入、不碰社友資料與 `app_storage`。部署在獨立的 Vercel 專案 `rotary-minutes-test`（`cd minutes-test && vercel deploy --prod --yes`，網址 `https://rotary-minutes-test.vercel.app/?k=<測試代碼>`），與 3523 正式站、3521 展示站無關。MediaRecorder 每 30 秒一片（`SLICE_MS`）→ 先存手機 IndexedDB → 依序上傳、成功才刪（斷網補傳）；螢幕常亮（Wake Lock）；錄音被系統中斷＝`broken()`，回到前景自動 `recover()` 開新的一段（`part`+1，每段有自己的檔頭，所以**只能同一段內的片段直接相接**）；頁面被關掉後重開可「接續上次」。頁面自己寫日誌（離開頁面、被系統暫停幾秒、麥克風被靜音／收回、片段間隔異常、使用者按的記號）並上傳。
+- **收檔小程式** `supabase/functions/minutes-test/`：只部署在 **3521**（`supabase functions deploy minutes-test --project-ref dkzpznvhqzvpeiajyyab --no-verify-jwt`），存進不公開的 bucket `minutes-test`。兩組代碼在 secret：`MINUTES_TEST_CODE`（網址上的，只能上傳）、`MINUTES_TEST_ADMIN`（列出／下載／刪除）；本機副本在 `.minutes-test.local`（不進 git）。
+- **讀結果** `node scripts/minutes-test-report.js [場次] [--purge]`：下載、把各段片段接起來、用 ffmpeg 實際解碼量長度與音量、對照日誌印出報告；檔案放 `minutes-test-results/`（不進 git）。
+- 自動檢查是用 puppeteer＋Chrome 假麥克風（`--use-fake-device-for-media-stream`）跑的；**真正要回答的問題（iPhone／Android、LINE 內／手機瀏覽器，鎖螢幕、來電、切換 App、90 分鐘）只能實機測**。
+- Phase 0 結束後要清掉：Vercel 專案 `rotary-minutes-test`、3521 的小程式與 bucket `minutes-test`、兩個 secret。
+
 ### 刪除社友與已送出的報名表（2026-11-14）
 
 已送出的報名表（`registrationOrders[子活動].items`）是送出當下的快照，**不會**隨社友庫變動；報到名單讀的是它。`deleteMember()` 會用 `findSubmittedRegistrationsOf()` 找出該社友（姓名＋Nick Name）在本社哪些報名表裡，**再問一次**要不要一併移除——不自動連動，因為社友離社後過去的紀錄通常要保留，而且會動到應繳金額。一併移除時：只有該張報名表「真的收人頭費」（`participantFee > 0` 且等於各人 `fee` 加總）才從 `participantFee`、`grandTotal` 扣掉他的 `fee`；**不可以直接加總 item.fee 重算**（研討會的 item 也帶著 `fee` 但不收費，會把金額算錯）。PELS 不自動移除（牽涉出席方式與旅平險個資），只提示。

@@ -15,3 +15,8 @@ screenshot_*.png
 *.xlsx
 deno.lock
 *.command
+
+# 會議記錄 Phase 0 的實測頁與規格（另有獨立測試網址，不隨報名系統上線）
+minutes-test
+skills
+會議記錄.md

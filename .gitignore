@@ -26,3 +26,8 @@ supabase/.temp/
 .env
 .env.*
 !.env.example
+
+# 會議記錄 Phase 0：本機保存的測試代碼與下載回來的錄音，不進 git
+.minutes-test.local
+minutes-test/.vercel/
+minutes-test-results/

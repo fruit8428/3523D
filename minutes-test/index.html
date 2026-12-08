@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>會議錄音實測</title>
+<!--
+  會議記錄 Phase 0 可行性實測頁（原型，不是正式功能）
+  目的：實測「手機長時間錄音」在不同手機、不同開啟方式下穩不穩。
+  這一頁不登入、不讀寫社友資料；錄音片段與測試日誌只上傳到 3521 測試專案的不公開空間。
+  網址要帶測試代碼：?k=xxxxxxxx
+-->
+<style>
+  :root { --ink:#16202e; --mute:#5d6b7c; --line:#d9e0e8; --bg:#f3f5f8; --card:#fff; --blue:#17458f; --gold:#f7a81b; --red:#c62828; --green:#1b7f4b; }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
+  .wrap { max-width:560px; margin:0 auto; padding:14px 14px calc(28px + env(safe-area-inset-bottom)); }
+  header { background:var(--blue); color:#fff; padding:14px 16px; }
+  header h1 { margin:0; font-size:19px; letter-spacing:.02em; }
+  header p { margin:2px 0 0; font-size:13px; opacity:.85; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:12px; }
+  .card h2 { margin:0 0 8px; font-size:16px; }
+  .hide { display:none !important; }
+  label { display:block; font-size:14px; color:var(--mute); margin:10px 0 4px; }
+  select, input[type=text] { width:100%; font:inherit; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+  button { font:inherit; border:0; border-radius:12px; padding:13px 14px; font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  button:disabled { opacity:.45; }
+  .btn-main { width:100%; font-size:20px; padding:18px; background:var(--blue); color:#fff; }
+  .btn-stop { width:100%; font-size:18px; padding:16px; background:var(--red); color:#fff; }
+  .btn-soft { background:#e9eef6; color:var(--blue); }
+  .btn-warn { width:100%; background:var(--gold); color:#3a2a00; font-size:18px; padding:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row > button { flex:1 1 46%; font-size:15px; padding:12px 8px; }
+  .env { font-size:14px; color:var(--mute); }
+  .env b { color:var(--ink); }
+  .timer { font-size:54px; font-weight:800; text-align:center; letter-spacing:.03em; font-variant-numeric:tabular-nums; margin:4px 0 0; }
+  .state { text-align:center; font-weight:700; margin:0 0 8px; }
+  .state.rec { color:var(--red); } .state.pause { color:var(--mute); } .state.bad { color:var(--red); }
+  .meter { height:14px; background:#e6ebf1; border-radius:8px; overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,#2e9d63,#f7a81b); transition:width .12s linear; }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; font-size:14px; }
+  .stats div { background:#f6f8fb; border-radius:10px; padding:8px 10px; }
+  .stats b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .banner { border-radius:12px; padding:12px; font-weight:700; margin-top:12px; }
+  .banner.bad { background:#fdecea; color:var(--red); border:1px solid #f3b7b1; }
+  .banner.tip { background:#fff7e0; color:#6b4b00; border:1px solid #f1d48a; font-weight:500; font-size:14px; }
+  .banner.ok { background:#e7f6ee; color:var(--green); border:1px solid #a9dcc0; }
+  ol.steps { margin:6px 0 0; padding-left:22px; font-size:15px; }
+  ol.steps li { margin:3px 0; }
+  #log { list-style:none; margin:0; padding:0; font-size:13px; max-height:300px; overflow:auto; -webkit-overflow-scrolling:touch; }
+  #log li { padding:5px 0; border-bottom:1px dashed var(--line); }
+  #log time { color:var(--mute); font-variant-numeric:tabular-nums; margin-right:6px; }
+  #log .w { color:var(--red); font-weight:700; } #log .g { color:var(--green); } #log .m { color:var(--blue); font-weight:700; }
+  .small { font-size:13px; color:var(--mute); }
+  code { background:#eef2f7; padding:1px 6px; border-radius:6px; font-size:14px; word-break:break-all; }
+  a { color:var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <h1>會議錄音實測</h1>
+  <p>會議記錄功能・Phase 0 可行性測試（不是正式功能）</p>
+</header>
+
+<div class="wrap">
+
+  <div id="fatal" class="banner bad hide"></div>
+
+  <!-- 這支手機、這種開啟方式 -->
+  <div class="card">
+    <h2>這次的測試環境</h2>
+    <div class="env" id="envBox">檢查中…</div>
+    <div id="lineTip" class="banner tip hide">
+      您現在是在 <b>LINE 裡</b>開啟。要測「手機瀏覽器」時，請點：
+      <a id="extLink" href="#">改用手機瀏覽器開啟這一頁</a>
+    </div>
+  </div>
+
+  <!-- 上次沒有正常結束 -->
+  <div id="resumeCard" class="card hide">
+    <h2>上次的測試沒有正常結束</h2>
+    <p class="small" id="resumeInfo"></p>
+    <button class="btn-warn" onclick="resumeOldTest()">接續上次，繼續錄音</button>
+    <button class="btn-soft" style="width:100%;margin-top:8px" onclick="discardOldTest()">不接續，開始新的測試</button>
+  </div>
+
+  <!-- 開始前 -->
+  <div id="setupCard" class="card">
+    <h2>開始測試</h2>
+    <label for="fType">這次要做哪一種測試？</label>
+    <select id="fType" onchange="renderSteps()">
+      <option value="short">短測（約 10 分鐘：鎖螢幕、切換 App、來電、斷網）</option>
+      <option value="long">長測（90 分鐘：放著不動）</option>
+      <option value="real">真實會議錄音</option>
+    </select>
+    <label for="fNote">手機型號或備註（選填，例如 iPhone 15、三星 A54）</label>
+    <input id="fNote" type="text" maxlength="40" autocomplete="off">
+    <label for="fMode">收音模式</label>
+    <select id="fMode">
+      <option value="meeting">會議模式（手機放桌上收大家的聲音，建議）</option>
+      <option value="call">通話模式（手機預設的降噪與回音消除）</option>
+    </select>
+    <div id="stepsBox" class="banner tip"></div>
+    <button id="startBtn" class="btn-main" style="margin-top:12px" onclick="startTest()">🎙️ 開始錄音</button>
+    <p class="small" style="margin:8px 0 0">按下後手機會問「是否允許使用麥克風」，請按允許。</p>
+  </div>
+
+  <!-- 錄音中 -->
+  <div id="recCard" class="card hide">
+    <p id="stateText" class="state rec">● 錄音中</p>
+    <p class="timer" id="timer">00:00:00</p>
+    <div class="meter" style="margin-top:8px"><i id="meterBar"></i></div>
+    <div class="stats">
+      <div>已產生片段<b id="stMade">0</b></div>
+      <div>已上傳<b id="stUp">0</b></div>
+      <div>等待上傳<b id="stWait">0</b></div>
+      <div>中斷次數<b id="stBreak">0</b></div>
+    </div>
+    <div id="brokenBox" class="hide">
+      <div class="banner bad" id="brokenText">錄音中斷了</div>
+      <button class="btn-warn" style="margin-top:8px" onclick="manualRecover()">▶︎ 點這裡繼續錄音</button>
+    </div>
+    <div id="recTip" class="banner tip"></div>
+
+    <h2 style="margin-top:14px">做動作之前，先按一下對應的按鈕</h2>
+    <p class="small" style="margin:0 0 8px">這樣我讀日誌時才知道您在什麼時間做了什麼。</p>
+    <div class="row">
+      <button class="btn-soft" onclick="mark('鎖螢幕')">🔒 我要鎖螢幕</button>
+      <button class="btn-soft" onclick="mark('切換 App')">🔀 我要切換 App</button>
+      <button class="btn-soft" onclick="mark('剛剛有電話進來')">📞 剛剛有電話</button>
+      <button class="btn-soft" onclick="mark('開飛航模式／斷網')">✈️ 我要斷網</button>
+      <button class="btn-soft" onclick="mark('回來了')">↩️ 我回來了</button>
+      <button class="btn-soft" onclick="mark('其他狀況')">📝 其他狀況</button>
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      <button id="pauseBtn" class="btn-soft" onclick="togglePause()">⏸ 暫停</button>
+    </div>
+    <button id="stopBtn" class="btn-stop" style="margin-top:10px" onclick="askStop()">■ 結束錄音</button>
+  </div>
+
+  <!-- 結束後 -->
+  <div id="doneCard" class="card hide">
+    <h2>測試結束</h2>
+    <div id="doneStatus" class="banner tip">正在把剩下的片段傳完，請先不要關閉這一頁…</div>
+    <p style="margin:10px 0 4px">這一場的代號：<code id="doneSession"></code></p>
+    <p class="small" id="doneSummary"></p>
+    <button class="btn-soft" style="width:100%;margin-top:6px" onclick="location.reload()">再做一次測試</button>
+  </div>
+
+  <!-- 日誌 -->
+  <div class="card">
+    <h2>測試日誌</h2>
+    <p class="small" style="margin:0 0 6px">會自動上傳，不用抄寫。紅字代表出狀況。</p>
+    <ul id="log"></ul>
+  </div>
+
+</div>
+
+<script>
+// ───────────────────────── 設定 ─────────────────────────
+var FN = 'https://dkzpznvhqzvpeiajyyab.supabase.co/functions/v1/minutes-test'; // 3521 測試專案
+var SLICE_MS = 30000;      // 每 30 秒切一段上傳（規格 6.2）
+var BITRATE = 64000;       // 64 kbps：90 分鐘約 43MB
+var KEY = new URLSearchParams(location.search).get('k') || '';
+
+// ───────────────────────── 狀態 ─────────────────────────
+var T = {
+  session: '', state: 'idle',           // idle / rec / paused / broken / done
+  part: -1,                              // 第幾段錄音（每次中斷後重新開始就 +1）
+  made: 0, up: 0, bytes: 0, breaks: 0,
+  activeMs: 0, runFrom: 0,               // 累計錄音時間
+  startedAt: 0, endedAt: 0,
+  stream: null, rec: null, ctx: null, analyser: null, wake: null,
+  stopping: false, userPaused: false, fatal: false, upFail: 0,
+  meta: {}, events: [], chunks: [], logDirty: false,
+  lastTick: Date.now(), silentFrom: 0, lastChunkAt: 0, stopArmed: 0
+};
+
+function $(id) { return document.getElementById(id); }
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function clock(ms) { var d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); }
+function hms(ms) { var s = Math.max(0, Math.floor(ms / 1000)); return pad2(Math.floor(s / 3600)) + ':' + pad2(Math.floor(s / 60) % 60) + ':' + pad2(s % 60); }
+function secText(ms) { var s = Math.round(ms / 1000); return s >= 60 ? Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒' : s + ' 秒'; }
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+// ───────────────────────── 環境偵測 ─────────────────────────
+function detectEnv() {
+  var ua = navigator.userAgent || '';
+  var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var android = /Android/.test(ua);
+  var inLine = /\bLine\//i.test(ua);
+  var osVer = '';
+  var m = ua.match(/OS (\d+[_\d]*) like Mac OS X/); if (m) osVer = m[1].replace(/_/g, '.');
+  m = ua.match(/Android (\d+(\.\d+)*)/); if (m) osVer = m[1];
+  var browser = inLine ? 'LINE 內建瀏覽器'
+    : /CriOS|Chrome\//.test(ua) && !/Edg|SamsungBrowser/.test(ua) ? 'Chrome'
+    : /SamsungBrowser/.test(ua) ? '三星瀏覽器'
+    : /FxiOS|Firefox/.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari' : '其他瀏覽器';
+  return {
+    os: ios ? 'iPhone／iPad' : android ? 'Android' : '電腦', osTag: ios ? 'ios' : android ? 'and' : 'pc',
+    osVer: osVer, inLine: inLine, browser: browser, ua: ua
+  };
+}
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  var list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  for (var i = 0; i < list.length; i++) { try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {} }
+  return '';
+}
+var ENV = detectEnv();
+var MIME = pickMime();
+
+function renderEnv() {
+  var ok = function (b) { return b ? '✅' : '❌'; };
+  var hasMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  $('envBox').innerHTML =
+    '手機：<b>' + esc(ENV.os) + (ENV.osVer ? ' ' + esc(ENV.osVer) : '') + '</b><br>' +
+    '開啟方式：<b>' + esc(ENV.browser) + '</b><br>' +
+    ok(hasMic) + ' 可以使用麥克風　' + ok(MIME !== null) + ' 可以錄音<br>' +
+    ok('wakeLock' in navigator) + ' 可以讓螢幕常亮　' + ok(!!window.indexedDB) + ' 斷網時可以暫存';
+  if (ENV.inLine) {
+    var u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1');
+    $('extLink').href = u.toString();
+    $('lineTip').classList.remove('hide');
+  }
+  if (!KEY) fatal('網址少了測試代碼。請用 Claude 給您的完整網址開啟（網址最後面有 ?k=…）。');
+  else if (!hasMic || MIME === null) fatal('這個瀏覽器不支援網頁錄音。這本身就是一個測試結果，請截圖這個畫面給 Claude。');
+}
+function fatal(msg) {
+  T.fatal = true;
+  $('fatal').textContent = msg; $('fatal').classList.remove('hide');
+  $('startBtn').disabled = true;
+}
+
+var STEPS = {
+  short: '<b>短測怎麼做</b><ol class="steps">' +
+    '<li>按「開始錄音」，對著手機說幾句話，放 1 分鐘。</li>' +
+    '<li>按「🔒 我要鎖螢幕」，把螢幕關掉 1 分鐘，再打開回到這一頁，按「↩️ 我回來了」。</li>' +
+    '<li>按「🔀 我要切換 App」，切到別的 App 1 分鐘，再回來，按「↩️ 我回來了」。</li>' +
+    '<li>請別人打電話給您，響幾聲後掛掉（或接起來講 10 秒）。回來後按「📞 剛剛有電話」。</li>' +
+    '<li>按「✈️ 我要斷網」，開飛航模式 1 分鐘，再關掉，按「↩️ 我回來了」。</li>' +
+    '<li>再放 1 分鐘，按「結束錄音」，等畫面顯示「全部上傳完成」。</li></ol>',
+  long: '<b>長測怎麼做</b><ol class="steps">' +
+    '<li>手機<b>插著充電線</b>，旁邊用另一台裝置播廣播或 Podcast 當聲音。</li>' +
+    '<li>按「開始錄音」後放著 90 分鐘，中途不要碰手機。</li>' +
+    '<li>時間到按「結束錄音」，等畫面顯示「全部上傳完成」。</li></ol>',
+  real: '<b>真實會議</b><ol class="steps">' +
+    '<li>請先告知與會者會錄音，並取得同意。</li>' +
+    '<li>手機插著充電線放在桌子中央，按「開始錄音」。</li>' +
+    '<li>開場請大家輪流自我介紹：「我是（職稱）（姓名），扶輪名（○○）」。</li>' +
+    '<li>散會後按「結束錄音」，等畫面顯示「全部上傳完成」。</li></ol>'
+};
+function renderSteps() { $('stepsBox').innerHTML = STEPS[$('fType').value] || ''; }
+
+// ───────────────────────── 日誌 ─────────────────────────
+// kind：info 一般、warn 出狀況、good 恢復、mark 使用者按的記號
+function log(kind, msg, data) {
+  var e = { t: Date.now(), k: kind, m: msg };
+  if (data !== undefined) e.d = data;
+  T.events.push(e); T.logDirty = true;
+  var li = document.createElement('li');
+  var cls = kind === 'warn' ? 'w' : kind === 'good' ? 'g' : kind === 'mark' ? 'm' : '';
+  li.innerHTML = '<time>' + clock(e.t) + '</time><span class="' + cls + '">' + esc(msg) + '</span>';
+  var ul = $('log'); ul.insertBefore(li, ul.firstChild);
+  while (ul.children.length > 300) ul.removeChild(ul.lastChild);
+}
+function mark(what) { log('mark', '【記號】' + what); flushLog(true); }
+
+function logPayload() {
+  return {
+    session: T.session, meta: T.meta, startedAt: T.startedAt, endedAt: T.endedAt, state: T.state,
+    activeMs: currentActiveMs(), parts: T.part + 1, made: T.made, uploaded: T.up, bytes: T.bytes, breaks: T.breaks,
+    savedAt: Date.now(), events: T.events, chunks: T.chunks
+  };
+}
+var logSending = false;
+function flushLog(force) {
+  if (!T.session || T.fatal) return Promise.resolve();
+  if (!force && !T.logDirty) return Promise.resolve();
+  if (logSending) return Promise.resolve();
+  logSending = true; T.logDirty = false;
+  var body = JSON.stringify(logPayload());
+  try { localStorage.setItem('mt_log_' + T.session, body.length < 900000 ? body : ''); } catch (e) {}
+  return fetch(FN + '?a=log&k=' + encodeURIComponent(KEY) + '&s=' + T.session, {
+    method: 'POST', headers: { 'content-type': 'text/plain' }, body: body
+  }).then(function (r) { if (!r.ok) T.logDirty = true; }).catch(function () { T.logDirty = true; })
+    .then(function () { logSending = false; });
+}
+
+// ───────────────────────── 手機裡的暫存佇列（IndexedDB） ─────────────────────────
+// 每個片段先存進手機，再依序上傳；上傳成功才刪掉。斷網、當機、關頁面都不會遺失已錄好的片段。
+var dbPromise = null, memQueue = [], idbBroken = false;
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise(function (res) {
+    try {
+      var r = indexedDB.open('minutesTest', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('chunks', { keyPath: 'id' }); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { res(null); };
+      r.onblocked = function () { res(null); };
+    } catch (e) { res(null); }
+  });
+  return dbPromise;
+}
+function idb(mode, fn) {
+  return openDb().then(function (d) {
+    if (!d) throw new Error('NO_IDB');
+    return new Promise(function (res, rej) {
+      var tx = d.transaction('chunks', mode), rq = fn(tx.objectStore('chunks'));
+      tx.oncomplete = function () { res(rq ? rq.result : undefined); };
+      tx.onerror = function () { rej(tx.error); }; tx.onabort = function () { rej(tx.error); };
+    });
+  });
+}
+function qPut(item) {
+  if (idbBroken) { memQueue.push(item); return Promise.resolve(); }
+  return idb('readwrite', function (s) { return s.put(item); }).catch(function (e) {
+    idbBroken = true; memQueue.push(item);
+    log('warn', '手機暫存空間不能用（' + (e && e.name || e) + '），改放記憶體：關掉頁面會遺失還沒上傳的片段');
+  });
+}
+function qNext() {
+  if (memQueue.length) return Promise.resolve(memQueue[0]);
+  if (idbBroken) return Promise.resolve(null);
+  return idb('readonly', function (s) { return s.getAllKeys(null, 1); }).then(function (keys) {
+    if (!keys || !keys.length) return null;
+    return idb('readonly', function (s) { return s.get(keys[0]); });
+  }).catch(function () { return null; });
+}
+function qDel(item) {
+  if (memQueue.length && memQueue[0] === item) { memQueue.shift(); return Promise.resolve(); }
+  return idb('readwrite', function (s) { return s.delete(item.id); }).catch(function () {});
+}
+function qCount() {
+  if (idbBroken) return Promise.resolve(memQueue.length);
+  return idb('readonly', function (s) { return s.count(); }).then(function (n) { return (n || 0) + memQueue.length; })
+    .catch(function () { return memQueue.length; });
+}
+
+// ───────────────────────── 上傳 ─────────────────────────
+function sendChunk(item) {
+  var ac = new AbortController(), timer = setTimeout(function () { ac.abort(); }, 60000);
+  var url = FN + '?a=chunk&k=' + encodeURIComponent(KEY) + '&s=' + item.session + '&p=' + item.part + '&n=' + item.seq + '&e=' + item.ext;
+  return fetch(url, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: item.buf, signal: ac.signal })
+    .then(function (r) {
+      if (r.status === 403) return 'fatal';
+      if (r.status === 400 || r.status === 413) return 'drop';
+      return r.ok ? 'ok' : 'retry';
+    }).catch(function () { return 'retry'; })
+    .then(function (v) { clearTimeout(timer); return v; });
+}
+var pumping = false, pumpWake = null; // pumpWake：網路恢復時叫醒正在等待重試的上傳
+async function pump() {
+  if (pumping || T.fatal) return;
+  pumping = true;
+  var wait = 1000;
+  try {
+    for (;;) {
+      var item = await qNext();
+      if (!item) break;
+      var res = await sendChunk(item);
+      if (res === 'ok' || res === 'drop') {
+        await qDel(item);
+        if (res === 'drop') log('warn', '有一個片段被伺服器拒收（第 ' + (item.part + 1) + ' 段第 ' + item.seq + ' 片）');
+        if (T.upFail) { log('good', '網路恢復，暫存的片段開始補傳'); T.upFail = 0; }
+        wait = 1000; refreshStats();
+      } else if (res === 'fatal') {
+        fatal('測試代碼不正確，片段無法上傳。請確認網址是 Claude 給的完整網址。'); break;
+      } else {
+        T.upFail++;
+        if (T.upFail === 1) log('warn', '片段上傳失敗（可能斷網），先存在手機裡，稍後自動補傳');
+        refreshStats();
+        await new Promise(function (r) { pumpWake = r; setTimeout(r, wait); }); pumpWake = null;
+        wait = Math.min(15000, wait * 2);
+      }
+    }
+  } finally { pumping = false; }
+}
+
+// ───────────────────────── 螢幕常亮 ─────────────────────────
+function wakeOn() {
+  if (!('wakeLock' in navigator)) return;
+  if (T.wake && !T.wake.released) return;
+  navigator.wakeLock.request('screen').then(function (w) {
+    T.wake = w;
+    w.addEventListener('release', function () {
+      if (T.state === 'rec' || T.state === 'paused' || T.state === 'broken') log('info', '螢幕常亮被系統解除');
+    });
+    log('info', '螢幕常亮：已啟用');
+  }).catch(function (e) { log('warn', '螢幕常亮啟用失敗：' + (e && e.name || e)); });
+}
+function wakeOff() { try { if (T.wake) T.wake.release(); } catch (e) {} T.wake = null; }
+
+// ───────────────────────── 麥克風與錄音器 ─────────────────────────
+function micConstraints() {
+  return T.meta.mode === 'call' ? true : { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+}
+function closeMic() {
+  try {
+    if (T.stream) T.stream.getTracks().forEach(function (t) { t.onended = t.onmute = t.onunmute = null; t.stop(); });
+  } catch (e) {}
+  T.stream = null;
+  try { if (T.ctx) T.ctx.close(); } catch (e) {}
+  T.ctx = null; T.analyser = null;
+}
+function setupMeter(stream) {
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var ctx = new AC(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+    an.fftSize = 8192; src.connect(an); // 一次看約 0.17 秒，取樣之間幾乎沒有空檔，才不會剛好都量到空白
+    T.ctx = ctx; T.analyser = an; T.meterBuf = new Float32Array(an.fftSize);
+    ctx.onstatechange = function () { if (T.ctx === ctx && T.state !== 'done') log(ctx.state === 'running' ? 'info' : 'warn', '音訊系統狀態：' + ctx.state); };
+    if (ctx.state !== 'running') ctx.resume().catch(function () {});
+  } catch (e) { log('info', '音量條無法啟用：' + (e && e.name || e)); }
+}
+
+// 開一段新的錄音（第一次開始、或中斷後重新開始，都走這裡）
+async function startPart(why) {
+  closeMic();
+  var stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
+  var track = stream.getAudioTracks()[0];
+  T.stream = stream;
+  T.part++;
+  var part = T.part, seq = 0, ext = /mp4/.test(MIME) ? 'mp4' : /ogg/.test(MIME) ? 'ogg' : 'webm';
+  if (part === 0) {
+    try { T.meta.trackSettings = track.getSettings(); T.meta.micLabel = track.label; } catch (e) {}
+  }
+  track.onmute = function () { log('warn', '麥克風被系統靜音（常見於來電、或別的 App 佔用麥克風）'); };
+  track.onunmute = function () { log('good', '麥克風恢復收音'); };
+  track.onended = function () { if (T.stream === stream) broken('麥克風被系統收回'); };
+
+  var opts = { audioBitsPerSecond: BITRATE }; if (MIME) opts.mimeType = MIME;
+  var rec = new MediaRecorder(stream, opts);
+  T.rec = rec;
+  rec.ondataavailable = function (ev) {
+    if (!ev.data || !ev.data.size) return;
+    var now = Date.now(), n = seq++;
+    if (T.lastChunkAt && T.rec === rec && now - T.lastChunkAt > SLICE_MS * 1.6 && !T.userPaused) {
+      log('warn', '片段間隔異常：距離上一片 ' + secText(now - T.lastChunkAt) + '（正常是 30 秒）');
+    }
+    T.lastChunkAt = now; T.made++; T.bytes += ev.data.size;
+    T.chunks.push([part, n, ev.data.size, now]);
+    ev.data.arrayBuffer().then(function (buf) {
+      return qPut({ id: T.session + '|' + String(part).padStart(3, '0') + '|' + String(n).padStart(5, '0'), session: T.session, part: part, seq: n, ext: ext, buf: buf, at: now });
+    }).then(function () { refreshStats(); pump(); })
+      .catch(function (e) { log('warn', '片段存不下來：' + (e && e.name || e)); });
+  };
+  rec.onerror = function (ev) { if (T.rec === rec) broken('錄音器錯誤：' + ((ev.error && ev.error.name) || '不明')); };
+  rec.onstop = function () { if (T.rec === rec && !T.stopping) broken('錄音被系統停止'); };
+  rec.onpause = function () { if (T.rec === rec && !T.userPaused) log('warn', '錄音被系統暫停'); };
+  rec.onresume = function () { if (T.rec === rec && !T.userPaused) log('good', '錄音由系統恢復'); };
+  rec.start(SLICE_MS);
+  setupMeter(stream);
+  T.lastChunkAt = Date.now(); T.silentFrom = 0;
+  T.state = 'rec'; T.userPaused = false; T.runFrom = Date.now();
+  saveActive();
+  log(part === 0 ? 'info' : 'good', (part === 0 ? '開始錄音' : '重新開始錄音（第 ' + (part + 1) + ' 段，' + why + '）') + '・格式 ' + (rec.mimeType || MIME || '預設'));
+  wakeOn(); refreshUI();
+}
+
+function currentActiveMs() { return T.activeMs + (T.state === 'rec' && T.runFrom ? Date.now() - T.runFrom : 0); }
+function closeRun() { if (T.runFrom) { T.activeMs += Date.now() - T.runFrom; T.runFrom = 0; } }
+
+// 錄音不是使用者自己停的 → 中斷
+function broken(reason) {
+  if (T.state === 'done' || T.state === 'broken' || T.stopping) return;
+  closeRun();
+  T.state = 'broken'; T.breaks++;
+  log('warn', '錄音中斷：' + reason);
+  $('brokenText').textContent = '錄音中斷了（' + reason + '）';
+  refreshUI(); flushLog(true);
+  if (document.visibilityState === 'visible') setTimeout(function () { autoRecover('頁面在前景'); }, 1200);
+}
+var recovering = false;
+async function recover(how) {
+  if (recovering || T.state !== 'broken') return false;
+  recovering = true;
+  try {
+    try { if (T.rec && T.rec.state !== 'inactive') { var old = T.rec; T.rec = null; old.stop(); } } catch (e) {}
+    await startPart(how);
+    return true;
+  } catch (e) {
+    log('warn', how + '恢復失敗：' + (e && e.name || e));
+    return false;
+  } finally { recovering = false; refreshUI(); flushLog(true); }
+}
+function autoRecover(when) { return recover('自動恢復・' + when); }
+function manualRecover() { recover('手動按鈕'); }
+
+// ───────────────────────── 開始／暫停／結束 ─────────────────────────
+function newSessionId() {
+  var d = new Date();
+  return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) +
+    '-' + ENV.osTag + '-' + (ENV.inLine ? 'line' : 'web') + '-' + Math.random().toString(36).slice(2, 6);
+}
+function saveActive() {
+  try { localStorage.setItem('mt_active', JSON.stringify({ session: T.session, part: T.part, startedAt: T.startedAt, meta: T.meta, activeMs: currentActiveMs(), breaks: T.breaks, made: T.made, up: T.up })); } catch (e) {}
+}
+function readActive() { try { return JSON.parse(localStorage.getItem('mt_active') || 'null'); } catch (e) { return null; } }
+
+async function startTest(resume) {
+  if (T.fatal) return;
+  $('startBtn').disabled = true;
+  if (!resume) {
+    T.session = newSessionId(); T.startedAt = Date.now();
+    T.meta = {
+      type: $('fType').value, note: $('fNote').value.trim(), mode: $('fMode').value,
+      os: ENV.os, osVer: ENV.osVer, browser: ENV.browser, inLine: ENV.inLine, ua: ENV.ua,
+      mime: MIME, bitrate: BITRATE, sliceMs: SLICE_MS,
+      wakeLock: 'wakeLock' in navigator, idb: !!window.indexedDB,
+      net: (navigator.connection && navigator.connection.effectiveType) || '', screen: screen.width + 'x' + screen.height
+    };
+  }
+  battery('開始');
+  try {
+    await startPart(resume ? '重新開啟頁面後接續' : '');
+  } catch (e) {
+    var name = (e && e.name) || String(e);
+    log('warn', '無法開始錄音：' + name);
+    $('fatal').textContent = name === 'NotAllowedError'
+      ? '麥克風沒有被允許。請到手機設定裡允許這個 App（LINE 或瀏覽器）使用麥克風後，重新整理這一頁再試。'
+      : '無法開始錄音（' + name + '）。請截圖這個畫面給 Claude。';
+    $('fatal').classList.remove('hide');
+    $('startBtn').disabled = false;
+    if (!resume) T.session = '';
+    return;
+  }
+  $('setupCard').classList.add('hide'); $('resumeCard').classList.add('hide'); $('recCard').classList.remove('hide');
+  $('recTip').innerHTML = T.meta.type === 'short' ? STEPS.short
+    : '錄音中請<b>不要鎖螢幕、不要切換 App、不要接電話</b>，手機請插著充電線。';
+  flushLog(true);
+}
+
+function togglePause() {
+  if (!T.rec) return;
+  try {
+    if (T.state === 'rec') { T.userPaused = true; T.rec.pause(); closeRun(); T.state = 'paused'; log('info', '使用者按了暫停'); }
+    else if (T.state === 'paused') { T.rec.resume(); T.userPaused = false; T.state = 'rec'; T.runFrom = Date.now(); T.lastChunkAt = Date.now(); log('info', '使用者按了繼續'); }
+  } catch (e) { log('warn', '暫停／繼續失敗：' + (e && e.name || e)); }
+  refreshUI();
+}
+
+// 結束要按兩下，避免放在桌上被誤觸
+function askStop() {
+  var now = Date.now();
+  if (now - T.stopArmed < 4000) { stopTest(); return; }
+  T.stopArmed = now;
+  $('stopBtn').textContent = '再按一次，確定結束錄音';
+  setTimeout(function () { if (T.state !== 'done') $('stopBtn').textContent = '■ 結束錄音'; }, 4000);
+}
+async function stopTest() {
+  if (T.state === 'done') return;
+  T.stopping = true; closeRun(); T.endedAt = Date.now();
+  var rec = T.rec;
+  if (rec && rec.state !== 'inactive') {
+    await new Promise(function (r) { rec.addEventListener('stop', r, { once: true }); try { rec.stop(); } catch (e) { r(); } setTimeout(r, 4000); });
+  }
+  await sleep(300); // 等最後一個片段存進暫存
+  closeMic(); wakeOff();
+  T.state = 'done';
+  try { localStorage.removeItem('mt_active'); } catch (e) {}
+  battery('結束');
+  log('info', '結束錄音・實際錄音時間 ' + hms(T.activeMs) + '・共 ' + T.made + ' 個片段');
+  $('recCard').classList.add('hide'); $('doneCard').classList.remove('hide');
+  $('doneSession').textContent = T.session;
+  pump(); flushLog(true);
+  for (;;) {
+    var left = await qCount(); T.up = Math.max(0, T.made - left);
+    $('doneSummary').textContent = '錄音時間 ' + hms(T.activeMs) + '・片段 ' + T.made + ' 個・已上傳 ' + T.up + ' 個・中斷 ' + T.breaks + ' 次';
+    if (!left) break;
+    $('doneStatus').className = 'banner tip';
+    $('doneStatus').textContent = '還有 ' + left + ' 個片段在上傳，請先不要關閉這一頁…' + (navigator.onLine === false ? '（目前沒有網路，連上後會自動繼續）' : '');
+    pump(); await sleep(1500);
+  }
+  await sleep(200); await flushLog(true);
+  if (T.logDirty) { await sleep(1500); await flushLog(true); }
+  $('doneStatus').className = 'banner ok';
+  $('doneStatus').textContent = '✅ 全部上傳完成，可以關閉這一頁。請跟 Claude 說「測完了」。';
+}
+
+function battery(when) {
+  try {
+    if (!navigator.getBattery) return;
+    navigator.getBattery().then(function (b) { log('info', when + '時電量 ' + Math.round(b.level * 100) + '%' + (b.charging ? '（充電中）' : '（未充電）')); });
+  } catch (e) {}
+}
+
+// ───────────────────────── 重新開啟頁面後接續 ─────────────────────────
+function checkOldTest() {
+  var a = readActive();
+  if (!a || !a.session) return;
+  $('resumeInfo').textContent = '代號 ' + a.session + '，' + clock(a.startedAt) + ' 開始，已錄 ' + hms(a.activeMs || 0) + '。頁面可能被系統關閉或重新整理了。';
+  $('resumeCard').classList.remove('hide'); $('setupCard').classList.add('hide');
+}
+function resumeOldTest() {
+  var a = readActive(); if (!a) return;
+  T.session = a.session; T.part = a.part; T.startedAt = a.startedAt; T.meta = a.meta || {};
+  T.activeMs = a.activeMs || 0; T.breaks = (a.breaks || 0) + 1; T.made = a.made || 0; T.up = a.up || 0;
+  try { var old = JSON.parse(localStorage.getItem('mt_log_' + a.session) || 'null'); if (old) { T.events = old.events || []; T.chunks = old.chunks || []; } } catch (e) {}
+  log('warn', '頁面被關閉或重新載入過；使用者選擇接續錄音');
+  startTest(true);
+}
+function discardOldTest() {
+  try { localStorage.removeItem('mt_active'); } catch (e) {}
+  $('resumeCard').classList.add('hide'); $('setupCard').classList.remove('hide');
+}
+
+// ───────────────────────── 畫面 ─────────────────────────
+function refreshStats() {
+  $('stMade').textContent = T.made; $('stBreak').textContent = T.breaks;
+  qCount().then(function (n) { T.up = Math.max(0, T.made - n); $('stUp').textContent = T.up; $('stWait').textContent = n; });
+}
+function refreshUI() {
+  var st = $('stateText');
+  if (T.state === 'rec') { st.className = 'state rec'; st.textContent = '● 錄音中'; }
+  else if (T.state === 'paused') { st.className = 'state pause'; st.textContent = '⏸ 已暫停'; }
+  else if (T.state === 'broken') { st.className = 'state bad'; st.textContent = '⚠️ 錄音中斷'; }
+  $('pauseBtn').textContent = T.state === 'paused' ? '▶︎ 繼續' : '⏸ 暫停';
+  $('pauseBtn').disabled = T.state === 'broken';
+  $('brokenBox').classList.toggle('hide', T.state !== 'broken');
+  refreshStats();
+}
+
+// 每 250 毫秒：計時、音量條、偵測「程式被系統暫停」與「收不到聲音」
+setInterval(function () {
+  var now = Date.now(), gap = now - T.lastTick; T.lastTick = now;
+  var live = T.state === 'rec' || T.state === 'paused' || T.state === 'broken';
+  if (live && gap > 5000) log('warn', '這一頁被系統暫停了 ' + secText(gap) + '（' + clock(now - gap) + ' ～ ' + clock(now) + '）');
+  if (!live) return;
+  $('timer').textContent = hms(currentActiveMs());
+  var level = 0;
+  if (T.analyser && T.state === 'rec') {
+    T.analyser.getFloatTimeDomainData(T.meterBuf);
+    var sum = 0; for (var i = 0; i < T.meterBuf.length; i++) sum += T.meterBuf[i] * T.meterBuf[i];
+    level = Math.sqrt(sum / T.meterBuf.length);
+    // 完全沒有訊號（不是安靜，是麥克風被拿走）超過 8 秒才記錄
+    if (level < 0.00005 && T.ctx && T.ctx.state === 'running') {
+      if (!T.silentFrom) T.silentFrom = now;
+      else if (T.silentFrom > 0 && now - T.silentFrom > 8000) { log('warn', '麥克風完全沒有訊號（從 ' + clock(T.silentFrom) + ' 開始）'); T.silentFrom = -now; }
+    } else if (level >= 0.00005) {
+      if (T.silentFrom < 0) log('good', '麥克風訊號恢復');
+      T.silentFrom = 0;
+    }
+  }
+  $('meterBar').style.width = Math.min(100, Math.round(Math.sqrt(level) * 180)) + '%';
+}, 250);
+
+// 每 20 秒把日誌傳上去，並記住進度（頁面被關掉時才接得回來）
+setInterval(function () {
+  if (T.state === 'rec' || T.state === 'paused' || T.state === 'broken') { saveActive(); flushLog(false); pump(); }
+}, 20000);
+
+// ───────────────────────── 系統事件 ─────────────────────────
+document.addEventListener('visibilitychange', function () {
+  var vis = document.visibilityState === 'visible';
+  var live = T.state === 'rec' || T.state === 'paused' || T.state === 'broken';
+  if (!live) { if (vis) pump(); return; }
+  log(vis ? 'info' : 'warn', vis ? '回到這一頁（畫面可見）' : '離開這一頁（鎖螢幕、切換 App 或來電）');
+  if (vis) {
+    wakeOn();
+    try { if (T.ctx && T.ctx.state !== 'running') T.ctx.resume().catch(function () {}); } catch (e) {}
+    pump();
+    // 回來時檢查錄音器是不是還活著
+    setTimeout(function () {
+      if (T.state === 'rec' && (!T.rec || T.rec.state === 'inactive' || !T.stream || T.stream.getAudioTracks()[0].readyState !== 'live')) broken('回到頁面時發現錄音已停止');
+      else if (T.state === 'broken') autoRecover('回到頁面');
+    }, 800);
+  } else { saveActive(); flushLog(true); }
+});
+window.addEventListener('pagehide', function () { if (T.state !== 'idle' && T.state !== 'done') { log('warn', '頁面被隱藏或即將關閉（pagehide）'); saveActive(); flushLog(true); } });
+window.addEventListener('pageshow', function (e) { if (e.persisted && T.state !== 'idle') log('info', '頁面從背景快取恢復'); });
+document.addEventListener('freeze', function () { log('warn', '頁面被系統凍結（freeze）'); });
+document.addEventListener('resume', function () { log('info', '頁面解除凍結（resume）'); });
+window.addEventListener('offline', function () { if (T.state !== 'idle') log('warn', '網路斷線'); });
+window.addEventListener('online', function () { if (T.state !== 'idle') log('good', '網路恢復'); if (pumpWake) pumpWake(); pump(); });
+window.addEventListener('beforeunload', function (e) {
+  if (T.state === 'rec' || T.state === 'paused' || T.state === 'broken') { e.preventDefault(); e.returnValue = ''; }
+});
+
+// ───────────────────────── 啟動 ─────────────────────────
+renderEnv(); renderSteps();
+if (!T.fatal) {
+  checkOldTest();
+  // 代碼先驗一次，錯了馬上講，不要錄完才發現傳不上去
+  fetch(FN + '?a=ping&k=' + encodeURIComponent(KEY)).then(function (r) {
+    if (r.status === 403) fatal('測試代碼不正確。請確認網址是 Claude 給的完整網址。');
+  }).catch(function () {});
+  // 上次還沒傳完的片段，開頁面就補傳
+  qCount().then(function (n) { if (n) { log('info', '發現上次還沒傳完的 ' + n + ' 個片段，開始補傳'); pump(); } });
+}
+</script>
+</body>
+</html>
