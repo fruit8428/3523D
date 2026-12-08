@@ -102,9 +102,9 @@
       <option value="meeting">會議模式（手機放桌上收大家的聲音，建議）</option>
       <option value="call">通話模式（手機預設的降噪與回音消除）</option>
     </select>
-    <div id="stepsBox" class="banner tip"></div>
-    <button id="startBtn" class="btn-main" style="margin-top:12px" onclick="startTest()">🎙️ 開始錄音</button>
+    <button id="startBtn" class="btn-main" style="margin-top:14px" onclick="startTest()">🎙️ 開始錄音</button>
     <p class="small" style="margin:8px 0 0">按下後手機會問「是否允許使用麥克風」，請按允許。</p>
+    <div id="stepsBox" class="banner tip"></div>
   </div>
 
   <!-- 錄音中 -->
@@ -255,7 +255,13 @@ var STEPS = {
     '<li>開場請大家輪流自我介紹：「我是（職稱）（姓名），扶輪名（○○）」。</li>' +
     '<li>散會後按「結束錄音」，等畫面顯示「全部上傳完成」。</li></ol>'
 };
-function renderSteps() { $('stepsBox').innerHTML = STEPS[$('fType').value] || ''; }
+// 開始前的畫面還沒有「我要鎖螢幕」那些按鈕，要先講清楚，不然會找不到
+function renderSteps() {
+  var t = $('fType').value;
+  $('stepsBox').innerHTML = (t === 'short'
+    ? '<b>👆 請先按上面的「開始錄音」。</b>按下之後，畫面才會出現「🔒 我要鎖螢幕」「🔀 我要切換 App」這些按鈕，步驟說明也會留在畫面上。<br><br><span style="opacity:.75">先看一下等一下要做什麼：</span><br>'
+    : '') + (STEPS[t] || '');
+}
 
 // ───────────────────────── 日誌 ─────────────────────────
 // kind：info 一般、warn 出狀況、good 恢復、mark 使用者按的記號
