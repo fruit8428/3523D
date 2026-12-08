@@ -34,7 +34,7 @@ export interface Deps {
   liveSync?: () => Promise<void>;                      // 通知開著報名系統的電腦「報名資料變了」（Realtime 廣播 rotary-live-sync；失敗沒關係，15 秒內會自己發現）
   photoDispatch?: (inputs: Record<string, string>) => Promise<void>;   // 啟動相片專案放在 GitHub 的人臉比對程式（secret PHOTO_GITHUB_TOKEN；沒設定＝工作只會排著）
   shared?: Any;                                        // supabase-js（共用專案 Rotary-Shared，全球獎助金；公開唯讀的 publishable 金鑰；null＝這個地區關閉）
-  bulletinAi?: (source: string) => Promise<Any>;       // 社刊 AI 整理（bulletin-ai.ts；secret BULLETIN_ANTHROPIC_API_KEY；沒設定＝這個地區不能用 AI 整理）
+  bulletinAi?: (source: string, update?: Any) => Promise<Any>;       // 社刊 AI 整理（bulletin-ai.ts；secret BULLETIN_ANTHROPIC_API_KEY；沒設定＝這個地區不能用 AI 整理）
 }
 // LINE 推播：要用「LINE 官方帳號」的 Messaging API 才能主動傳訊息給社友（LINE Login 頻道不行）。
 // token 或 password 任一個是空的＝這個地區沒有開放推播。

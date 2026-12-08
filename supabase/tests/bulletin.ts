@@ -201,8 +201,10 @@ ok("重新發行：同一個 QR Code 又可以用了", (await guest(TOK)).ok ===
 
 // ---------- AI 整理（假的 AI：不連任何外部服務）----------
 let aiCalls: string[] = [], aiMode = "ok";
-deps.bulletinAi = async (source: string) => {
+let aiUpdates: any[] = [];
+deps.bulletinAi = async (source: string, update?: any) => {
   aiCalls.push(source);
+  if (update) { aiUpdates.push(update); return { changes: [{ id: update.current[0].id, title: "程序表", body: "18:00-18:35 註冊聯誼" }, { id: "not-mine", title: "x", body: "y" }, { id: update.current[0].id, title: "重複", body: "z" }], sections: [{ type: "events", title: "活動預告", body: "12月1日 新活動", sourceExcerpt: "" }, { type: "hack", title: "x", body: "y", sourceExcerpt: "" }], warnings: ["程序表：註冊時間改為 18:35"], model: "fake-model", inputTokens: 1, outputTokens: 1 }; }
   if (aiMode !== "ok") throw Object.assign(new Error(aiMode), { code: aiMode, billed: aiMode === "BULLETIN_AI_REFUSED" || aiMode === "BULLETIN_AI_TIMEOUT" });
   return { sections: [{ type: "agenda", title: "程序表", body: "18:00-18:30 註冊聯誼", sourceExcerpt: "18:00 註冊" }, { type: "hack", title: "x", body: "y", sourceExcerpt: "" }, { type: "events", title: "活動預告", body: "11月25日 球賽", sourceExcerpt: "<script>" }], warnings: ["日期待確認"], model: "fake-model", inputTokens: 10, outputTokens: 20 };
 };
@@ -218,6 +220,17 @@ r = await desk("bulletin_desk_ai", { source: "  18:00 註冊聯誼\n11/25 球賽
 ok("AI：成功——回傳欄目草稿與提醒；不認得的欄目類型被丟掉；計一次", r.ok && r.sections.length === 2 && r.sections[0].type === "agenda" && r.sections[1].type === "events" && r.warnings[0] === "日期待確認" && r.aiUsed === 1 && r.aiLimit === 2 && month() === 1 && aiCalls[0] === "18:00 註冊聯誼\n11/25 球賽");
 ok("AI：只回傳草稿，不會自己建立或修改任何一期", !J(T.bulletin_issues).includes("11月25日 球賽"));
 aiMode = "BULLETIN_AI_BUSY";
+{
+  // 依新訊息更新：帶 current，AI 只回傳要改的與新增的
+  T.bulletin_ai_log.length = 0;
+  const cur = [{ id: "s-a", type: "agenda", title: "程序表", body: "18:00-18:30 註冊聯誼" }, { id: "s-b", type: "speaker", title: "主講人", body: "王博士" }];
+  const u = await desk("bulletin_desk_ai", { source: "舊訊息\n新訊息", current: cur, added: "新訊息" });
+  ok("AI 更新：回傳要改的欄目與新增的欄目；不是自己的 id、重複的 id、不認得的類型都丟掉；計一次", u.ok && u.update === true && u.changes.length === 1 && u.changes[0].id === "s-a" && u.changes[0].body === "18:00-18:35 註冊聯誼" && u.sections.length === 1 && u.sections[0].type === "events" && month() === 1);
+  ok("AI 更新：目前的欄目與新增的訊息有送給 AI", aiUpdates.length === 1 && aiUpdates[0].current.length === 2 && aiUpdates[0].current[1].body === "王博士" && aiUpdates[0].added === "新訊息");
+  ok("AI 更新：current 格式不對擋下，不呼叫 AI、不計次", (await desk("bulletin_desk_ai", { source: "訊息", current: [{ id: "BAD ID", type: "agenda", title: "x", body: "y" }] })).code === "BULLETIN_BAD_CONTENT" && (await desk("bulletin_desk_ai", { source: "訊息", current: [{ id: "s-a", type: "hack", title: "x", body: "y" }] })).code === "BULLETIN_BAD_CONTENT" && aiUpdates.length === 1 && month() === 1);
+  ok("AI 更新：目前的欄目太長擋下", (await desk("bulletin_desk_ai", { source: "訊息", current: [{ id: "s-a", type: "agenda", title: "x", body: "字".repeat(60001) }] })).code === "BULLETIN_AI_SOURCE_TOO_LONG" && month() === 1);
+  T.bulletin_ai_log.length = 1;
+}
 ok("AI：對方忙碌（沒有產生費用）——回報錯誤，不計次", (await desk("bulletin_desk_ai", { source: "訊息" })).code === "BULLETIN_AI_BUSY" && month() === 1);
 aiMode = "BULLETIN_AI_REFUSED";
 ok("AI：已送出但沒有可用結果（可能已產生費用）——回報錯誤，照樣計次並記成失敗", (await desk("bulletin_desk_ai", { source: "訊息" })).code === "BULLETIN_AI_REFUSED" && month() === 2 && T.bulletin_ai_log.filter((x) => x.ok === false).length === 1);

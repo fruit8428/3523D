@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612082305';
-import { backend } from './backend.js?v=202612082305';
+import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612082348';
+import { backend } from './backend.js?v=202612082348';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -20,7 +20,7 @@ function el(tag, props = {}, kids = []) {
   return e;
 }
 
-const blank = () => ({ club: '', issue: '', date: '', source: '', sections: [], warnings: [], head: '', headInner: '', foot: '', approved: false });
+const blank = () => ({ club: '', issue: '', date: '', source: '', aiLen: 0, sections: [], warnings: [], head: '', headInner: '', foot: '', approved: false });
 const HINTS = {
   time: '每行一項；寫成「18:00-18:30 內容」會排成時間表並算出分鐘數',
   date: '每行一項；寫成「11月25日 內容」日期會放大顯示',
@@ -126,7 +126,10 @@ function render() {
 function step1() {
   const msg = el('p', { class: 'msg', id: 's1-msg', role: 'status' });
   const field = (key, label, type = 'text', extra = {}) => el('label', { class: 'f' }, [label, el('input', { type, id: `f-${key}`, value: d[key], ...extra, oninput: e => { d[key] = e.target.value; if (key === 'club') $('top-club').textContent = d.club || '（尚未填社名）'; changed(); } })]);
-  const aiBtn = el('button', { type: 'button', class: 'btn pri', id: 'ai', text: 'AI 幫我分類整理', disabled: !aiOn, onclick: () => runAI(msg, aiBtn) });
+  // 已經有欄目時，主要按鈕是「依新訊息更新」（只改需要改的欄目，照片與改過的文字都留著）；「全部重新整理」退到第二顆
+  const canUpdate = !!backend.aiUpdate && d.sections.length > 0;
+  const aiBtn = el('button', { type: 'button', class: canUpdate ? 'btn' : 'btn pri', id: 'ai', text: canUpdate ? '全部重新整理' : 'AI 幫我分類整理', disabled: !aiOn, onclick: () => runAI(msg, aiBtn) });
+  const upBtn = canUpdate ? el('button', { type: 'button', class: 'btn pri', id: 'ai-update', text: 'AI 依新訊息更新', disabled: !aiOn, onclick: () => runAIUpdate(msg, upBtn) }) : null;
   const main = el('div', { class: 's1-main' }, [
     issuePicker(msg),
     el('div', {}, [el('h2', { text: '這一期是哪一場例會？' }), el('div', { class: 'meta' }, [field('club', '社名', 'text', backend.club ? { readonly: true } : {}), field('issue', '第幾次例會', 'text', { inputmode: 'numeric' }), field('date', '例會日期', 'date')])]),
@@ -136,8 +139,8 @@ function step1() {
       el('span', { class: 'hint', text: '可以分好幾次貼，順序不用整理。' }),
       el('textarea', { id: 'source', 'aria-label': '這週的 LINE 訊息', value: d.source, oninput: e => { d.source = e.target.value; changed({ content: false }); } }),
     ]),
-    el('div', { class: 'row' }, [aiBtn, el('button', { type: 'button', class: 'btn', id: 'manual', text: '不用 AI，我自己分類', onclick: () => go(2) }),
-      el('span', { class: 'hint', id: 'ai-hint', text: aiOn ? `AI 只把文字分到各欄目，不會增加或改寫人名、日期、金額；結果仍需您核對。${aiQuota()}` : (aiInfo.note || '本社尚未開放 AI 整理（或尚未設定），其他功能照常使用。') })]),
+    el('div', { class: 'row' }, [upBtn, aiBtn, el('button', { type: 'button', class: 'btn', id: 'manual', text: '不用 AI，我自己分類', onclick: () => go(2) }),
+      el('span', { class: 'hint', id: 'ai-hint', text: aiOn ? `${canUpdate ? '後來又貼了新訊息（例如更正主講人、程序加一項）：按「AI 依新訊息更新」，只會改需要改的欄目，照片和您改過的文字都保留。' : ''}AI 只把文字分到各欄目，不會增加或改寫人名、日期、金額；結果仍需您核對。${aiQuota()}` : (aiInfo.note || '本社尚未開放 AI 整理（或尚未設定），其他功能照常使用。') })]),
     msg,
     // 還沒有任何內容時，提供示範資料方便試用
     backend.loadSample && !d.sections.length && !d.source.trim() ? el('div', {}, [el('button', { type: 'button', class: 'link', id: 'demo', text: '第一次使用？載入第 1670 次示範內容試試看', onclick: async () => {
@@ -240,6 +243,33 @@ function meetingBlock() {
   return p && el('div', {}, [el('h2', { text: '社友要從 LINE 行事曆的哪一場行程看到這一期？' }), p]);
 }
 
+// 依新訊息更新現有欄目：AI 只回傳要改的與要新增的欄目；沒提到的欄目完全不動（照片、人名對應、已改的文字都留著）
+async function runAIUpdate(msg, btn) {
+  if (!d.source.trim()) { msg.textContent = '請先把新的 LINE 訊息貼到上面的框裡。'; return; }
+  btn.disabled = true; msg.textContent = '更新中，通常一分鐘內完成…';
+  try {
+    const added = d.aiLen > 0 && d.source.length > d.aiLen ? d.source.slice(d.aiLen).trim() : '';
+    const x = await backend.aiUpdate(d.source, d.sections.map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body })), added);
+    aiInfo = await backend.aiStatus();
+    const names = [];
+    for (const c of x.changes) {
+      const s = d.sections.find(v => v.id === c.id);
+      if (!s || (s.title === c.title && s.body === c.body)) continue;
+      s.title = c.title; s.body = c.body; names.push(TYPES[s.type]?.label || s.title);
+    }
+    const fresh = x.sections.map(s => ({ type: s.type, title: s.title, body: s.body, sourceExcerpt: typeof s.sourceExcerpt === 'string' ? s.sourceExcerpt : '' }));
+    d.sections.push(...fresh);
+    const warns = Array.isArray(x.warnings) ? x.warnings.map(String) : [];
+    d.warnings = [...warns, ...d.warnings.filter(w => !warns.includes(w))].slice(0, 50); // 這次的提醒排最前面，之前的保留
+    d.aiLen = d.source.length;
+    ensureIds();
+    if (!names.length && !fresh.length) { changed(); render(); $('s1-msg').textContent = `AI 沒有找到需要更新的地方。${warns.length ? '說明：' + warns.join('；') : ''}`; return; }
+    cur = (x.changes.map(c => c.id).find(id => d.sections.some(s => s.id === id)) ?? fresh[0]?.id ?? cur);
+    changed();
+    await go(2);
+    setSaveState(`AI 已更新 ${names.length} 個欄目${names.length ? '（' + names.join('、') + '）' : ''}${fresh.length ? `，新增 ${fresh.length} 個` : ''}；請到步驟 3 看提醒並核對`);
+  } catch (e) { try { aiInfo = await backend.aiStatus(); } catch { /* 次數顯示更新失敗不影響 */ } msg.textContent = `AI 更新沒有成功：${e.message}`; btn.disabled = false; }
+}
 const aiQuota = () => (aiInfo.limit ? `（本月已用 ${aiInfo.used || 0}／${aiInfo.limit} 次）` : '');
 async function runAI(msg, btn) {
   if (!d.source.trim()) { msg.textContent = '請先把 LINE 訊息貼到上面的框裡。'; return; }
@@ -254,6 +284,7 @@ async function runAI(msg, btn) {
     aiInfo = await backend.aiStatus(); // 更新已用次數
     d.sections = x.sections.map(s => ({ type: s.type, title: s.title, body: s.body, sourceExcerpt: typeof s.sourceExcerpt === 'string' ? s.sourceExcerpt : '' }));
     d.warnings = Array.isArray(x.warnings) ? x.warnings.map(String) : [];
+    d.aiLen = d.source.length; // 記下這次整理到哪裡，之後多貼的部分就是新訊息
     ensureIds(); cur = d.sections[0]?.id ?? null; changed();
     await go(2);
   } catch (e) { try { aiInfo = await backend.aiStatus(); } catch { /* 次數顯示更新失敗不影響 */ } msg.textContent = `AI 整理沒有成功：${e.message}`; btn.disabled = false; btn.dataset.armed = ''; btn.textContent = 'AI 幫我分類整理'; }

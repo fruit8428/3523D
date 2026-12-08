@@ -66,7 +66,7 @@ function toDraft(r, current) {
   const idToUrl = new Map(r.assets.map(a => [a.id, a.url]));
   if (current) { urlToId.clear(); r.assets.forEach(a => urlToId.set(a.url, a.id)); issueAssets = new Set(r.assets.map(a => a.id)); }
   return { ...blankDraft(), id: current ? it.id : undefined, issue: it.issueNo, date: it.date, eventId: it.eventId, approved: current && it.approved, status: current ? it.status : 'draft',
-    changedSincePublish: current && !!it.changedSincePublish, source: current ? c.source || '' : '', warnings: current ? c.warnings || [] : [],
+    changedSincePublish: current && !!it.changedSincePublish, source: current ? c.source || '' : '', aiLen: current ? c.aiLen || 0 : 0, warnings: current ? c.warnings || [] : [],
     // 上一期的照片屬於上一期，不能帶到新的一期，所以只帶文字
     sections: (c.sections || []).map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, photoPos: s.photoPos || '', sourceExcerpt: current ? s.sourceExcerpt || '' : '', photos: current ? (s.assetIds || []).map(a => idToUrl.get(a)).filter(Boolean) : [],
       // 照片是誰：雲端用圖片代號記，編輯台用圖片網址記
@@ -117,7 +117,7 @@ export const backend = {
       const r = await api('bulletin_desk_upload', { kind: k, image: d[k] });
       fixed[k] = { id: r.asset.id, url: r.asset.url }; replace[d[k]] = r.asset.url;
     }
-    const content = () => ({ source: d.source || '', warnings: d.warnings || [],
+    const content = () => ({ source: d.source || '', aiLen: d.aiLen || 0, warnings: d.warnings || [],
       sections: d.sections.map(s => ({ id: s.id, type: s.type, title: s.title, body: s.body, photoPos: s.photoPos || '', sourceExcerpt: s.sourceExcerpt || '',
         assetIds: [...new Set(photosOf(s).map(u => urlToId.get(replace[u] || u)).filter(Boolean))],
         photoNames: Object.fromEntries(Object.entries(s.photoNames || {}).map(([u, n]) => [urlToId.get(replace[u] || u), n]).filter(x => x[0] && x[1])) })) });
@@ -158,6 +158,12 @@ export const backend = {
   // AI 整理：enabled＝本社已開放且地區已設定金鑰；limit／used＝本月上限與已用次數
   aiStatus: async () => ({ enabled: !!status.aiReady, limit: status.aiLimit || 0, used: status.aiUsed || 0,
     note: status.aiEnabled && !status.aiReady ? '貴社已開放 AI 整理，但這個地區尚未設定 AI 金鑰，請洽地區系統管理者。' : '' }),
+  // 依新訊息更新現有欄目：只回傳要改的（changes）與要新增的（sections），其他欄目不動
+  async aiUpdate(source, current, added) {
+    const r = await api('bulletin_desk_ai', { source, current, added });
+    status = { ...status, aiUsed: r.aiUsed, aiLimit: r.aiLimit };
+    return { changes: r.changes || [], sections: r.sections || [], warnings: r.warnings || [] };
+  },
   async aiEdit(source) {
     const r = await api('bulletin_desk_ai', { source });       // 雲端只回傳草稿，不會自己存檔
     status = { ...status, aiUsed: r.aiUsed, aiLimit: r.aiLimit };

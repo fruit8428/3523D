@@ -15,7 +15,7 @@ export interface BulletinCtx {
   fail: (code: string, message?: string) => never;
   now?: number;
   // AI 整理（bulletin-ai.ts）。沒有＝這個地區還沒設定 AI 金鑰。失敗時丟出帶有 code 與 billed 的錯誤
-  ai?: (source: string) => Promise<{ sections: Any[]; warnings: Any[]; model: string; inputTokens: number; outputTokens: number }>;
+  ai?: (source: string, update?: Any) => Promise<{ sections: Any[]; changes?: Any[]; warnings: Any[]; model: string; inputTokens: number; outputTokens: number }>;
 }
 export const BULLETIN_BUCKET = "bulletin-assets";
 // 16 種欄目（要與社刊前端 core.js 的 TYPES 一致）
@@ -114,7 +114,8 @@ function cleanContent(ctx: BulletinCtx, raw: Any, ownAssets: Set<string>): Any {
     const photoPos = s.photoPos === "before" || s.photoPos === "after" ? s.photoPos : "";      // 照片位置：內文最前面／跟著內文；空白＝照欄目類型的預設
     return { id: s.id, type: s.type, title: s.title, body: s.body, assetIds, photoNames, photoPos, sourceExcerpt: str(s.sourceExcerpt, 4000) };
   });
-  return { source: str(src.source, 200000), warnings: (Array.isArray(src.warnings) ? src.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500)), sections };
+  const aiLen = Number.isInteger(src.aiLen) && src.aiLen > 0 && src.aiLen <= 200000 ? src.aiLen : 0;      // 上次 AI 整理時原始訊息的長度：之後多貼的部分＝新訊息（「依新訊息更新」用）
+  return { source: str(src.source, 200000), aiLen, warnings: (Array.isArray(src.warnings) ? src.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500)), sections };
 }
 // 給閱讀頁的資料（與社刊前端 reader 需要的形狀相同）。只含有內容與圖片網址，不含原始訊息、AI 提醒
 function readerView(club: string, row: Any, content: Any, fixed: Any, urls: Record<string, string>, status: string): Any {
@@ -243,6 +244,17 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
     const source = typeof body.source === "string" ? body.source.trim() : "";
     if (!source) ctx.fail("BULLETIN_AI_NO_SOURCE");
     if (source.length > AI_MAX_SOURCE) ctx.fail("BULLETIN_AI_SOURCE_TOO_LONG");
+    // 「依新訊息更新」：帶著目前的欄目（current）一起送，AI 只回傳要改的與要新增的；沒帶 current＝從頭整理
+    let update: Any = null;
+    if (Array.isArray(body.current) && body.current.length) {
+      if (body.current.length > MAX_SECTIONS) ctx.fail("BULLETIN_BAD_CONTENT");
+      const current = body.current.map((s: Any) => {
+        if (!s || !TYPES.includes(s.type) || typeof s.title !== "string" || typeof s.body !== "string" || !SID.test(String(s.id || ""))) ctx.fail("BULLETIN_BAD_CONTENT");
+        return { id: String(s.id), type: s.type, title: s.title.slice(0, 200), body: s.body };
+      });
+      if (current.reduce((n: number, s: Any) => n + s.title.length + s.body.length, 0) > AI_MAX_SOURCE) ctx.fail("BULLETIN_AI_SOURCE_TOO_LONG");
+      update = { current, added: str(body.added, AI_MAX_SOURCE) };
+    }
     const limit = Number(row.ai_monthly_limit) || 0, used = await bulletinAiUsed(ctx, club);
     if (used >= limit) ctx.fail("BULLETIN_AI_LIMIT");
     const log = async (ok: boolean) => {
@@ -251,7 +263,7 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
     };
     let out: Any;
     try {
-      out = await ctx.ai!(source);
+      out = update ? await ctx.ai!(source, update) : await ctx.ai!(source);
     } catch (e: Any) {
       const code = e && typeof e.code === "string" && /^BULLETIN_AI_[A-Z_]+$/.test(e.code) ? e.code : "BULLETIN_AI_FAILED";
       if (e && e.billed === true) await log(false);
@@ -262,7 +274,15 @@ export async function bulletinDesk(action: string, body: Any, ctx: BulletinCtx, 
     const sections = (Array.isArray(out.sections) ? out.sections : []).filter((s: Any) => s && TYPES.includes(s.type) && typeof s.title === "string" && typeof s.body === "string").slice(0, MAX_SECTIONS)
       .map((s: Any) => ({ type: s.type, title: s.title.slice(0, 200), body: s.body.slice(0, 20000), sourceExcerpt: str(s.sourceExcerpt, 4000) }));
     console.log("社刊 AI 整理", JSON.stringify({ club, model: out.model, chars: source.length, inputTokens: out.inputTokens, outputTokens: out.outputTokens, sections: sections.length }));      // 不記錄內容
-    return { ok: true, sections, warnings: (Array.isArray(out.warnings) ? out.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500)), aiUsed: used + 1, aiLimit: limit };
+    const warnings = (Array.isArray(out.warnings) ? out.warnings : []).slice(0, 50).map((w: Any) => String(w).slice(0, 500));
+    if (update) {
+      // 只收「id 是送來的欄目之一」的修改，同一個欄目只收一次；欄目類型不能改
+      const ids = new Set<string>(update.current.map((s: Any) => s.id)), seen = new Set<string>();
+      const changes = (Array.isArray(out.changes) ? out.changes : []).filter((c: Any) => c && ids.has(c.id) && !seen.has(c.id) && typeof c.title === "string" && typeof c.body === "string" && !!seen.add(c.id))
+        .map((c: Any) => ({ id: c.id, title: c.title.slice(0, 200), body: c.body.slice(0, 20000) }));
+      return { ok: true, update: true, changes, sections: sections.slice(0, Math.max(0, MAX_SECTIONS - update.current.length)), warnings, aiUsed: used + 1, aiLimit: limit };
+    }
+    return { ok: true, sections, warnings, aiUsed: used + 1, aiLimit: limit };
   }
 
   if (action === "bulletin_desk_asset_delete") {
