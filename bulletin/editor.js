@@ -1,8 +1,8 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 社刊編輯台（執秘用）：貼上資料 → 編輯確認 → 核對發行。
 // 內容一律以純文字處理；任何內容修改都會自動撤銷「已核對」；每次修改後自動儲存並更新右側預覽。
-import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612090002';
-import { backend } from './backend.js?v=202612090002';
+import { TYPES, normalizeIssue, fixWeekdays, photoLabel } from './core.js?v=202612090009';
+import { backend } from './backend.js?v=202612090009';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -36,6 +36,7 @@ let aiOn = false;       // 本社是否已開放 AI 整理
 let aiInfo = {};        // { limit, used, note }：每月上限與已用次數（雲端版才有）
 let step = 1, cur = null, device = 'phone';
 let timer = null, saving = Promise.resolve();
+let aiNote = null;      // AI 剛整理完時，在步驟 2 最上面顯示這次改了什麼（{ head, items }；按「知道了」或換一期就收起來；步驟 3 仍會列出提醒）
 let navEl, midEl, frame; // 步驟 2 的三個區塊（預覽框不可重建，否則每打一個字都會重新載入）
 
 // 照片先在瀏覽器縮小再儲存：雲端每張有大小上限，手機閱讀也不需要原始大圖。
@@ -208,7 +209,7 @@ function issuePicker(msg) {
   if (!list.length && !d.id) return null;
   const label = i => `第 ${i.issueNo} 次${i.date ? `（${i.date}）` : ''}${i.status === 'published' ? '　已發行' : '　草稿'}`;
   const sel = el('select', { id: 'issues', 'aria-label': '本社社刊', onchange: async e => {
-    try { await flush(); d = { ...blank(), ...(await backend.openIssue(e.target.value)) }; ensureIds(); cur = null; render(); setSaveState('已開啟這一期'); }
+    try { await flush(); d = { ...blank(), ...(await backend.openIssue(e.target.value)) }; ensureIds(); cur = null; aiNote = null; render(); setSaveState('已開啟這一期'); }
     catch (err) { msg.textContent = `開啟失敗：${err.message}`; }
   } }, [
     !d.id ? el('option', { value: '', text: '（新的一期，尚未儲存）', selected: true }) : null,
@@ -267,7 +268,10 @@ async function runAIUpdate(msg, btn) {
     cur = (x.changes.map(c => c.id).find(id => d.sections.some(s => s.id === id)) ?? fresh[0]?.id ?? cur);
     changed();
     await go(2);
-    setSaveState(`AI 已更新 ${names.length} 個欄目${names.length ? '（' + names.join('、') + '）' : ''}${fresh.length ? `，新增 ${fresh.length} 個` : ''}；請到步驟 3 看提醒並核對`);
+    const summary = `AI 已更新 ${names.length} 個欄目${names.length ? '（' + names.join('、') + '）' : ''}${fresh.length ? `，新增 ${fresh.length} 個` : ''}`;
+    aiNote = { head: `${summary}。這次改了什麼：`, items: warns };
+    renderMid();
+    setSaveState(summary);
   } catch (e) { try { aiInfo = await backend.aiStatus(); } catch { /* 次數顯示更新失敗不影響 */ } msg.textContent = `AI 更新沒有成功：${e.message}`; btn.disabled = false; }
 }
 const aiQuota = () => (aiInfo.limit ? `（本月已用 ${aiInfo.used || 0}／${aiInfo.limit} 次）` : '');
@@ -286,6 +290,7 @@ async function runAI(msg, btn) {
     d.warnings = Array.isArray(x.warnings) ? x.warnings.map(String) : [];
     d.aiLen = d.source.length; // 記下這次整理到哪裡，之後多貼的部分就是新訊息
     ensureIds(); cur = d.sections[0]?.id ?? null; changed();
+    aiNote = d.warnings.length ? { head: `AI 已整理成 ${d.sections.length} 個欄目。請留意：`, items: d.warnings } : null;
     await go(2);
   } catch (e) { try { aiInfo = await backend.aiStatus(); } catch { /* 次數顯示更新失敗不影響 */ } msg.textContent = `AI 整理沒有成功：${e.message}`; btn.disabled = false; btn.dataset.armed = ''; btn.textContent = 'AI 幫我分類整理'; }
 }
@@ -359,9 +364,17 @@ function renderNav() {
   navEl.querySelector('.gap').style.marginTop = '18px';
 }
 
+function aiNoteBox() {
+  if (!aiNote) return null;
+  return el('div', { class: 'ainote', id: 'ai-note', role: 'status' }, [
+    el('div', { class: 'ainote-head' }, [el('b', { text: aiNote.head }), el('button', { type: 'button', class: 'btn small', id: 'ai-note-ok', text: '知道了', onclick: () => { aiNote = null; renderMid(); } })]),
+    aiNote.items.length ? el('ul', { class: 'warns' }, aiNote.items.map(x => el('li', { text: x }))) : null,
+    el('span', { class: 'hint', text: '請逐項核對。這些提醒在步驟 3「核對發行」也看得到。' }),
+  ]);
+}
 function renderMid() {
   const s = d.sections.find(x => x.id === cur);
-  if (!s) { midEl.replaceChildren(el('p', { class: 'empty', text: '左邊還沒有欄目。請從「可加入的欄目」點一個加入，例如「程序表」。' })); return; }
+  if (!s) { midEl.replaceChildren(...[aiNoteBox(), el('p', { class: 'empty', text: '左邊還沒有欄目。請從「可加入的欄目」點一個加入，例如「程序表」。' })].filter(Boolean)); return; }
   const t = TYPES[s.type], i = d.sections.indexOf(s);
   const msg = el('p', { class: 'msg', role: 'status' });
   const move = delta => () => { const j = i + delta; if (j < 0 || j >= d.sections.length) return; d.sections.splice(i, 1); d.sections.splice(j, 0, s); changed(); renderNav(); renderMid(); };
@@ -418,6 +431,7 @@ function renderMid() {
   bodyBox.addEventListener('compositionend', onBody); // 中文輸入法選完字（瀏覽器沒有 oncompositionend 屬性，要用 addEventListener）
 
   midEl.replaceChildren(...[
+    aiNoteBox(),
     el('div', { class: 'head' }, [el('span', { class: 'tag', accent: t.color, text: t.label }),
       el('span', { class: 'row' }, [typeSel, el('button', { type: 'button', class: 'btn small', text: '上移', disabled: i === 0, onclick: move(-1) }), el('button', { type: 'button', class: 'btn small', text: '下移', disabled: i === d.sections.length - 1, onclick: move(1) }), del])]),
     el('label', { class: 'f' }, ['標題', el('input', { type: 'text', id: 'title', value: s.title, oninput: e => { s.title = e.target.value; changed(); renderNav(); } })]),
@@ -492,7 +506,7 @@ $('new-issue').onclick = async e => {
   const b = e.currentTarget;
   if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '再按一次確定（目前這期會變成「上一期」）'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '開新的一期'; }, 6000); return; }
   b.dataset.armed = ''; b.textContent = '開新的一期';
-  try { await flush(); const x = await backend.newIssue(); d = { ...blank(), ...x.draft }; previous = x.previous; cur = null; step = 1; meetings = null; render(); setSaveState('已開新的一期'); }
+  try { await flush(); const x = await backend.newIssue(); d = { ...blank(), ...x.draft }; previous = x.previous; cur = null; aiNote = null; step = 1; meetings = null; render(); setSaveState('已開新的一期'); }
   catch (err) { setSaveState(`開新的一期沒有成功：${err.message}`, true); }
 };
 
