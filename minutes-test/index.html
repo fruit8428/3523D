@@ -293,7 +293,7 @@ function flushLog(force) {
   var body = JSON.stringify(logPayload());
   try { localStorage.setItem('mt_log_' + T.session, body.length < 900000 ? body : ''); } catch (e) {}
   return fetch(FN + '?a=log&k=' + encodeURIComponent(KEY) + '&s=' + T.session, {
-    method: 'POST', headers: { 'content-type': 'text/plain' }, body: body
+    method: 'POST', headers: { 'content-type': 'text/plain' }, body: body, keepalive: body.length < 60000
   }).then(function (r) { if (!r.ok) T.logDirty = true; }).catch(function () { T.logDirty = true; })
     .then(function () { logSending = false; });
 }
@@ -450,7 +450,7 @@ async function startPart(why) {
     if (T.lastChunkAt && T.rec === rec && now - T.lastChunkAt > SLICE_MS * 1.6 && !T.userPaused) {
       log('warn', '片段間隔異常：距離上一片 ' + secText(now - T.lastChunkAt) + '（正常是 30 秒）');
     }
-    T.lastChunkAt = now; T.made++; T.bytes += ev.data.size;
+    T.lastChunkAt = now; T.made++; T.bytes += ev.data.size; T.logDirty = true;
     T.chunks.push([part, n, ev.data.size, now]);
     ev.data.arrayBuffer().then(function (buf) {
       return qPut({ id: T.session + '|' + String(part).padStart(3, '0') + '|' + String(n).padStart(5, '0'), session: T.session, part: part, seq: n, ext: ext, buf: buf, at: now });
