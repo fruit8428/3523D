@@ -159,7 +159,7 @@ dialog .m-pg{color:var(--muted);font-size:.875rem;white-space:nowrap}
 /* 08 出席統計：數字放大 */
 .row.t-attendance .lead{color:var(--ink);font-weight:500}
 .row.t-attendance .txt{text-align:right;font:800 1.7em/1.15 var(--num);letter-spacing:-.02em;color:var(--accent)}
-/* 09 糾察長時間：逐條列點 */
+/* 09 糾察時間：逐條列點 */
 .p.t-sergeant.v-body{position:relative;padding-left:1.5em}
 .p.t-sergeant.v-body:not(.continued)::before{content:'';position:absolute;left:.15em;top:.6em;width:.55em;height:.55em;background:var(--accent)}
 /* 10 財務報告：帳冊，整塊色底、金額靠右 */

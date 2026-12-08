@@ -1,9 +1,9 @@
 // 匯出自社刊專案（rotary-agent），請勿直接修改；要改請改社刊專案後重新執行 scripts/export-to-registration.mjs
 // 電子社刊閱讀頁：雙模式（主題／雜誌）、網址同步、A4 自動分頁。
 // 安全原則：所有內容一律以純文字（textContent）放入畫面，圖片只接受已驗證的 data: 圖片。
-import { TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap, wrapUnits } from './core.js?v=202612011157';
-import { backend } from './backend.js?v=202612011157';
-import { qrPath } from './qr.js?v=202612011157';
+import { titleUnits, TYPES, parseQuery, buildSearch, resolveRoute, switchMode, sectionBlocks, paginate, buildPageMap, wrapUnits } from './core.js?v=202612082305';
+import { backend } from './backend.js?v=202612082305';
+import { qrPath } from './qr.js?v=202612082305';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, kids = []) {
@@ -12,7 +12,16 @@ function el(tag, props = {}, kids = []) {
     if (v == null || v === false) continue;
     if (k === 'class') e.className = v;
     else if (k === 'text') e.textContent = v;
-    else if (k === 'rich') e.append(...wrapUnits(v).map(u => { if (!u.keep) return u.text; const s = document.createElement('span'); s.className = 'k'; s.textContent = u.text; return s; })); // 內文：不該拆開的詞組整組換行（仍然只放純文字）
+    else if (k === 'rich' || k === 'richTitle') {
+      // 不該拆開的詞組整組換行（仍然只放純文字）。詞組前面明確放一個「可以在這裡換行」的記號：
+      // Safari 不會在中文字與整組詞組之間換行，沒有這個記號會變成「糾察時／間（上週紅箱報告）」。
+      let prev = '';
+      for (const u of (k === 'richTitle' ? titleUnits : wrapUnits)(v)) {
+        if (!u.keep) { e.append(u.text); prev = u.text; continue; }
+        if (prev && !/[（(「『《【〈\s]$/.test(prev)) e.append(document.createElement('wbr'));
+        const s = document.createElement('span'); s.className = 'k'; s.textContent = u.text; e.append(s); prev = u.text;
+      }
+    } // 內文：不該拆開的詞組整組換行（仍然只放純文字）
     else if (k === 'accent') e.style.setProperty('--accent', v);
     else e.setAttribute(k, v === true ? '' : v);
   }
@@ -70,7 +79,7 @@ function renderBlock(b, where) {
       const H = 'h2', solo = b.text === t.label; // 頁面唯一的 h1 是期別標題
       return el('header', { class: `h${tc}${solo ? ' solo' : ''}`, accent: t.color }, [
         el(solo ? H : 'span', { class: 'tab', text: t.label }),
-        !solo && el(H, { class: 'h-title', rich: b.text }),
+        !solo && el(H, { class: 'h-title', richTitle: b.text }),
       ].filter(Boolean));
     }
     case 'cont': return el('p', { class: 'cont', accent: t.color, text: `（續）${b.text}` });

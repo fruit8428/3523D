@@ -12,7 +12,7 @@ import { zodOutputFormat } from "npm:@anthropic-ai/sdk/helpers/zod";
 // 16 種欄目（要與 bulletin.ts 的 TYPES、社刊前端 core.js 一致）
 export const BULLETIN_TYPE_LABELS: Record<string, string> = {
   meeting: "週例會內容大綱", speaker: "主講人介紹", agenda: "程序表", songs: "扶輪歌詠", president: "社長的話", events: "活動預告", calendar: "年度行事曆", attendance: "出席統計",
-  sergeant: "糾察長時間", finance: "財務報告", service: "公益服務紀實", review: "上週例會紀實", gallery: "活動攝影集", member: "社友人物專訪", district: "地區重要訊息", celebration: "生日與社友祝福",
+  sergeant: "糾察時間", finance: "財務報告", service: "公益服務紀實", review: "上週例會紀實", gallery: "活動攝影集", member: "社友人物專訪", district: "地區重要訊息", celebration: "生日與社友祝福",
 };
 const TYPE_KEYS = Object.keys(BULLETIN_TYPE_LABELS) as [string, ...string[]];
 

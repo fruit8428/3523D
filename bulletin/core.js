@@ -15,7 +15,7 @@ export const TYPES = {
   events: { label: '活動預告', en: 'UPCOMING EVENTS', color: '#8D662D', parser: 'date' },
   calendar: { label: '年度行事曆', en: 'CALENDAR', color: '#8D662D', parser: 'date' },
   attendance: { label: '出席統計', en: 'ATTENDANCE', color: '#4F7A55', parser: 'kv' },
-  sergeant: { label: '糾察長時間', en: 'SERGEANT AT ARMS', color: '#56667A', parser: 'story' },
+  sergeant: { label: '糾察時間', en: 'SERGEANT AT ARMS', color: '#56667A', parser: 'story' },
   finance: { label: '財務報告', en: 'FINANCE', color: '#56667A', parser: 'kv' },
   service: { label: '公益服務紀實', en: 'SERVICE IN ACTION', color: '#97604A', parser: 'story' },
   review: { label: '上週例會紀實', en: 'MEETING REVIEW', color: '#56667A', parser: 'story' },
@@ -355,6 +355,13 @@ const U_YEARS = `\\d{2,4}\\s?[-–]\\s?\\d{2,4}\\s?年度`;
 const U_NUM = `\\d[\\d,.]*\\s?(?:[年月日號時點人元次屆歲位張本桌席％%]|分鐘)(?:\\s?\\d+\\s?[年月日號時分])*`;
 const U_TAIL = `[，。、；：！？,;:!?]*`;
 const RE_UNIT = new RegExp(`(?:[\\/／]\\s*)?(?:${U_BRACKET}|${U_NAME}|${U_TIME}|${U_ORD}|${U_YEARS}|${U_NUM})${U_TAIL}`, 'g');
+// 標題用：除了 wrapUnits 的詞組，「短標題＋結尾的括號」這種標題把前半也綁成一組，
+// 例如「糾察時間（上週紅箱報告）」放不下時斷成「糾察時間／（上週紅箱報告）」，不會變成「糾察時／間（上週紅箱報告）」。
+export function titleUnits(text) {
+  const u = wrapUnits(text);
+  if (u.length === 2 && !u[0].keep && u[1].keep && /^[（(「『《【〈]/.test(u[1].text) && [...u[0].text.trim()].length <= 10) u[0].keep = true;
+  return u;
+}
 export function wrapUnits(text) {
   const src = String(text ?? ''), out = [];
   let last = 0;
