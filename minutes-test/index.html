@@ -98,7 +98,8 @@
     <h2>開始測試</h2>
     <label for="fType">這次要做哪一種測試？</label>
     <select id="fType" onchange="renderSteps()">
-      <option value="short">短測（約 10 分鐘：鎖螢幕、切換 App、來電、斷網）</option>
+      <option value="short">短測（約 6 分鐘：鎖螢幕、切換 App、來電、斷網）</option>
+      <option value="call">只測來電（約 2 分鐘，需要有人打電話給您）</option>
       <option value="long">長測（90 分鐘：放著不動）</option>
       <option value="real">真實會議錄音</option>
     </select>
@@ -277,6 +278,8 @@ function renderSteps() {
   var t = $('fType').value;
   $('stepsBox').innerHTML = (t === 'short'
     ? '<b>👆 請按上面的「開始錄音」。</b><br>按下之後，畫面會<b>一步一步</b>告訴您現在要做什麼（鎖螢幕、切換 App、來電、斷網），照著做就好，全程約 6 分鐘。<br>鎖螢幕、切換 App 這些動作要<b>您自己動手做</b>，頁面會自動記錄。'
+    : t === 'call'
+    ? '<b>👆 請按上面的「開始錄音」。</b><br>這個測試只做一件事：錄音中<b>接一通電話</b>，看掛掉之後錄音會不會自己恢復。<br>請先找好一個人（或用另一支電話）準備打給您。畫面會自己偵測電話，<b>不用按任何按鈕</b>。'
     : (STEPS[t] || ''));
 }
 
@@ -454,7 +457,7 @@ async function startPart(why) {
   if (part === 0) {
     try { T.meta.trackSettings = track.getSettings(); T.meta.micLabel = track.label; } catch (e) {}
   }
-  track.onmute = function () { T.mutedAt = Date.now(); log('warn', '麥克風被系統靜音（常見於來電、或別的 App 佔用麥克風）'); };
+  track.onmute = function () { T.mutedAt = Date.now(); guideSawCall(); log('warn', '麥克風被系統靜音（常見於來電、或別的 App 佔用麥克風）'); };
   track.onunmute = function () { T.mutedAt = 0; log('good', '麥克風恢復收音'); };
   track.onended = function () { if (T.stream === stream) broken('麥克風被系統收回'); };
 
@@ -529,18 +532,27 @@ function manualRecover() { recover('手動按鈕'); }
 
 // ───────────────────────── 短測的逐步引導 ─────────────────────────
 // 使用者只要照畫面做；「離開頁面多久」「斷網多久」由頁面自己偵測並寫進日誌。
-var GUIDE = [
+var STEP_CALL = { id: '來電', call: true,
+  text: '請別人<b>打電話到這支手機</b>，接起來講 10 秒，再掛掉。<br>掛掉後回到這一頁，<b>不用按任何按鈕</b>，等畫面自己跳到下一步。' };
+var GUIDE_SHORT = [
   { id: '先錄一段', text: '對著手機說幾句話（例如唸今天的日期），然後等倒數結束。', wait: 30 },
   { id: '鎖螢幕', text: '請<b>現在</b>按手機<b>側邊的電源鍵</b>，把螢幕關掉。<br>心裡慢慢數到 60，再打開螢幕、解鎖，回到這一頁。', away: true },
   { id: '切換 App', text: '請回到手機的主畫面，打開別的 App（例如相機或計算機），停留約 1 分鐘，再切回這一頁。', away: true },
-  { id: '來電', text: '請別人打電話給您，<b>接起來講 10 秒</b>再掛掉。<br>掛掉後回到這一頁，<b>等 10 秒</b>看畫面是否回到「● 錄音中」，再按下面的按鈕。', btn: '電話結束了，下一步' },
-  { id: '斷網', text: '請打開<b>飛航模式</b>（Wi-Fi 也要關掉），等約 1 分鐘，再關掉飛航模式。<br>網路恢復後按下面的按鈕。', net: true, btn: '網路恢復了，下一步' },
+  STEP_CALL,
+  { id: '斷網', text: '請打開<b>飛航模式</b>（Wi-Fi 也要關掉），等約 1 分鐘，再關掉飛航模式。<br>網路恢復後畫面會自己跳到下一步。', net: true },
   { id: '收尾', text: '最後再放著錄一下，等倒數結束。', wait: 30 },
   { id: '完成', text: '全部做完了 🎉<br>請按下面紅色的「結束錄音」（<b>要按兩下</b>），等畫面出現「全部上傳完成」。', end: true }
 ];
-var G = { i: -1, from: 0, awayAt: 0, offAt: 0 };
+var GUIDE_CALL = [
+  { id: '先錄一段', text: '對著手機說幾句話，然後等倒數結束。', wait: 20 },
+  STEP_CALL,
+  { id: '收尾', text: '電話之後再錄一段。請對著手機說幾句話，等倒數結束。', wait: 30 },
+  { id: '完成', text: '做完了 🎉<br>請按下面紅色的「結束錄音」（<b>要按兩下</b>），等畫面出現「全部上傳完成」。', end: true }
+];
+var GUIDE = GUIDE_SHORT;
+var G = { i: -1, from: 0, awayAt: 0, offAt: 0, sawCall: false, okFrom: 0 };
 function guideShow(i) {
-  G.i = Math.max(0, Math.min(GUIDE.length - 1, i)); G.from = Date.now(); G.awayAt = 0; G.offAt = 0;
+  G.i = Math.max(0, Math.min(GUIDE.length - 1, i)); G.from = Date.now(); G.awayAt = 0; G.offAt = 0; G.sawCall = false; G.okFrom = 0;
   var st = GUIDE[G.i];
   $('guideBox').classList.remove('hide');
   $('guideTitle').textContent = st.end ? '完成' : '第 ' + (G.i + 1) + ' 步（共 ' + (GUIDE.length - 1) + ' 步）：' + st.id;
@@ -549,6 +561,8 @@ function guideShow(i) {
   $('guideCd').classList.toggle('hide', !st.wait);
   $('guideBtn').classList.toggle('hide', !st.btn); if (st.btn) $('guideBtn').textContent = st.btn;
   $('guideSkip').classList.toggle('hide', !!st.end || !!st.wait);
+  $('guideSkip').textContent = st.call ? '現在沒有人可以打電話給我，跳過這一步' : '這一步沒辦法做，跳過';
+  if (st.call) guideHint('⏳ 還沒偵測到電話。請等電話打進來並接聽。');
   if (!st.end) log('mark', '【步驟 ' + (G.i + 1) + '】' + st.id + '：開始');
   saveActive(); flushLog(true);
   try { $('guideBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
@@ -575,8 +589,25 @@ function guideNet(online) {
   if (!online) { G.offAt = Date.now(); guideHint('已偵測到斷網，等約 1 分鐘後再關掉飛航模式。'); return; }
   if (G.offAt) { var off = Date.now() - G.offAt; G.offAt = 0; guideNext('斷網 ' + secText(off) + ' 後恢復'); }
 }
+// 來電：麥克風被系統收走＝偵測到電話（由麥克風事件呼叫）
+function guideSawCall() {
+  var st = guideActive(); if (!st || !st.call || G.sawCall) return;
+  G.sawCall = true; log('mark', '【步驟 ' + (G.i + 1) + '】來電：偵測到麥克風被電話佔用');
+  guideHint('📞 偵測到電話了。講完掛掉後回到這一頁，等畫面自己跳到下一步。');
+}
 function guideTick() {
-  var st = guideActive(); if (!st || !st.wait) return;
+  var st = guideActive(); if (!st) return;
+  if (st.call) {
+    if (!G.sawCall) return;
+    // 電話結束後，錄音真的恢復（狀態是錄音中、麥克風沒有被靜音）連續 5 秒，才算這一步完成
+    var tr = T.stream && T.stream.getAudioTracks()[0];
+    var ok = T.state === 'rec' && tr && !tr.muted && document.visibilityState === 'visible';
+    if (!ok) { G.okFrom = 0; if (T.state === 'broken') guideHint('⚠️ 錄音還沒恢復。再等一下；如果一直沒恢復，請按上面黃色的「點這裡繼續錄音」。'); return; }
+    if (!G.okFrom) { G.okFrom = Date.now(); guideHint('✅ 錄音恢復了，確認中…'); }
+    else if (Date.now() - G.okFrom > 5000) guideNext('電話結束後錄音已恢復');
+    return;
+  }
+  if (!st.wait) return;
   var left = Math.ceil(st.wait - (Date.now() - G.from) / 1000);
   if (left <= 0) guideNext('倒數結束'); else $('guideCd').textContent = left + ' 秒';
 }
@@ -620,7 +651,8 @@ async function startTest(resume) {
     return;
   }
   $('setupCard').classList.add('hide'); $('resumeCard').classList.add('hide'); $('recCard').classList.remove('hide');
-  if (T.meta.type === 'short') {
+  if (T.meta.type === 'short' || T.meta.type === 'call') {
+    GUIDE = T.meta.type === 'call' ? GUIDE_CALL : GUIDE_SHORT;
     $('recTip').classList.add('hide'); $('markBox').classList.add('hide');
     guideShow(resume ? (readActive() || {}).gi || 0 : 0);
   } else {
