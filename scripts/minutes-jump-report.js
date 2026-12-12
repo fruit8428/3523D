@@ -25,7 +25,8 @@ async function api(params) {
   const rows = [];
   for (const f of files) {
     const { url } = await api({ a: 'sign', path: '_jump/' + f.name });
-    rows.push(await (await fetch(url)).json());
+    const row = await (await fetch(url)).json();
+    if (row && row.at && row.method) rows.push(row); // 格式不對的紀錄略過
   }
   rows.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const tw = (iso) => new Date(new Date(iso).getTime() + 8 * 3600000).toISOString().slice(5, 19).replace('T', ' ');
