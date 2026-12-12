@@ -11,6 +11,9 @@
 //   POST a=chunk&k=&s=<場次>&p=<第幾段錄音>&n=<片段序號>&e=<副檔名>   body＝錄音片段（二進位）
 //   POST a=log&k=&s=<場次>                                         body＝測試日誌（JSON）
 //   GET  a=ping&k=                                                 確認代碼正確、服務正常
+//   POST a=ticket_new&k=      body＝{name}                          「LINE 跳 Safari」實測：發一張一次性入場券（5 分鐘內有效）
+//   GET  a=ticket_use&k=&t=                                         兌換入場券（用過就作廢），回傳當初的 name
+//   POST a=jumplog&k=&r=<這次實測>&m=<方法>&g=<階段>  body＝JSON      記下每個方法跳之前／跳之後是哪個瀏覽器
 //   GET  a=setup&admin=                                            建立儲存空間（只需一次）
 //   GET  a=list&admin=[&s=<場次>]                                   列出場次，或某場次的檔案
 //   GET  a=sign&admin=&path=                                        取得 10 分鐘有效的下載網址
@@ -21,6 +24,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const BUCKET = "minutes-test";
 const MAX_CHUNK = 8 * 1024 * 1024; // 單一片段上限 8MB（30 秒片段實際約 0.25MB）
 const MAX_LOG = 2 * 1024 * 1024;
+const TICKET_DIR = "_tickets"; // 入場券（只存雜湊）
+const JUMP_DIR = "_jump"; // 「LINE 跳 Safari」實測紀錄
+const TICKET_TTL_MS = 5 * 60 * 1000;
 
 const admin = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -54,6 +60,10 @@ function sameText(a: string, b: string): boolean {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function pad(n: number, len: number): string {
   return String(n).padStart(len, "0");
@@ -96,7 +106,8 @@ Deno.serve(async (req) => {
         const s = safeId(q.get("s"));
         if (!s) {
           const top = await listAll("");
-          return json({ ok: true, sessions: top.map((f) => f.name) });
+          // 底線開頭的是入場券與跳轉實測紀錄，不是錄音場次
+          return json({ ok: true, sessions: top.map((f) => f.name).filter((n) => !n.startsWith("_")) });
         }
         return json({ ok: true, session: s, files: await listAll(s) });
       }
@@ -121,6 +132,52 @@ Deno.serve(async (req) => {
     // ── 測試頁動作 ──────────────────────────────────────────────
     if (!sameText(q.get("k") || "", CODE)) return json({ ok: false, code: "BAD_CODE" }, 403);
     if (a === "ping") return json({ ok: true, now: new Date().toISOString() });
+
+    // ── 「LINE 跳 Safari」實測 ─────────────────────────────────
+    if (a === "ticket_new" && req.method === "POST") {
+      const body = JSON.parse((await req.text()) || "{}");
+      const name = String(body?.name || "").slice(0, 40);
+      if (!name) return json({ ok: false, code: "BAD_NAME" }, 400);
+      const ticket = Array.from(crypto.getRandomValues(new Uint8Array(32))).map((b) => b.toString(16).padStart(2, "0")).join("");
+      // 只存雜湊：就算有人看得到儲存空間，也拿不到可以用的入場券
+      const { error } = await admin.storage.from(BUCKET).upload(
+        `${TICKET_DIR}/${await sha256Hex(ticket)}.json`,
+        new TextEncoder().encode(JSON.stringify({ name, at: Date.now() })),
+        { contentType: "application/json", upsert: false },
+      );
+      if (error) throw error;
+      return json({ ok: true, ticket, ttl: TICKET_TTL_MS / 1000 });
+    }
+    if (a === "ticket_use") {
+      const t = String(q.get("t") || "");
+      if (!/^[0-9a-f]{64}$/.test(t)) return json({ ok: false, code: "TICKET_INVALID" });
+      const path = `${TICKET_DIR}/${await sha256Hex(t)}.json`;
+      const got = await admin.storage.from(BUCKET).download(path);
+      if (got.error || !got.data) return json({ ok: false, code: "TICKET_INVALID" });
+      const info = JSON.parse(await got.data.text());
+      // 先刪再回答：刪除回報「真的刪到一個」才算兌換成功，同一張同時被用兩次只會有一邊成功
+      const del = await admin.storage.from(BUCKET).remove([path]);
+      if (del.error) throw del.error;
+      if (!del.data || del.data.length !== 1) return json({ ok: false, code: "TICKET_INVALID" });
+      const age = Date.now() - Number(info.at || 0);
+      if (age > TICKET_TTL_MS) return json({ ok: false, code: "TICKET_EXPIRED" });
+      return json({ ok: true, name: String(info.name || ""), ageSec: Math.round(age / 1000) });
+    }
+    if (a === "jumplog" && req.method === "POST") {
+      const r = safeId(q.get("r"), 12);
+      const m = safeId(q.get("m"), 4);
+      const g = safeId(q.get("g"), 10);
+      if (!r || !m || !g) return json({ ok: false, code: "BAD_SEQ" }, 400);
+      const text = await req.text();
+      if (text.length > 20000) return json({ ok: false, code: "TOO_LARGE" }, 413);
+      JSON.parse(text);
+      const { error } = await admin.storage.from(BUCKET).upload(`${JUMP_DIR}/${r}-${m}-${g}.json`, new TextEncoder().encode(text), {
+        contentType: "application/json",
+        upsert: true,
+      });
+      if (error) throw error;
+      return json({ ok: true });
+    }
 
     const s = safeId(q.get("s"));
     if (!s) return json({ ok: false, code: "BAD_SESSION" }, 400);

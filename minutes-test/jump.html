@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>LINE 跳 Safari 實測</title>
+<!--
+  會議記錄 Phase 0：驗證「入口在 LINE、錄音頁交給 Safari」做不做得到。
+  網址要帶測試代碼：?k=xxxxxxxx
+
+  這一頁有兩種樣子：
+  1. 出發頁（網址沒有 t=）：在 LINE 內建瀏覽器開啟，列出四種跳到外部瀏覽器的方法。
+  2. 抵達頁（網址有 t=入場券）：顯示現在是哪個瀏覽器、身分有沒有帶到、麥克風能不能用。
+  每一步都會回報到雲端（a=jumplog），開發者不用靠使用者口述就看得到結果。
+-->
+<style>
+  :root { --ink:#16202e; --mute:#5d6b7c; --line:#d9e0e8; --bg:#f3f5f8; --card:#fff; --blue:#17458f; --gold:#f7a81b; --red:#c62828; --green:#1b7f4b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:0 12px 40px; }
+  header { background:var(--blue); color:#fff; padding:14px 16px; }
+  header h1 { margin:0; font-size:19px; }
+  header p { margin:2px 0 0; font-size:13px; opacity:.85; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:12px; }
+  .card h2 { margin:0 0 8px; font-size:16px; }
+  .card p { margin:6px 0; font-size:15px; }
+  .big { font-size:20px; font-weight:800; }
+  .mute { color:var(--mute); font-size:14px; }
+  .banner { border-radius:12px; padding:12px; font-weight:700; margin-top:12px; }
+  .banner.bad { background:#fdecea; color:var(--red); border:1px solid #f3b7b1; }
+  .banner.tip { background:#fff7e0; color:#6b4b00; border:1px solid #f1d48a; font-weight:500; font-size:14px; }
+  .banner.ok { background:#e7f6ee; color:var(--green); border:1px solid #a9dcc0; }
+  a.btn, button.btn { display:block; width:100%; text-align:center; text-decoration:none; font:inherit; font-weight:700; font-size:17px; border:0; border-radius:12px; padding:15px 12px; margin-top:10px; background:var(--blue); color:#fff; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  a.btn.soft, button.btn.soft { background:#e9eef6; color:var(--blue); }
+  a.btn.off { background:#c9d1dc; pointer-events:none; }
+  .meth { border-top:1px solid var(--line); padding-top:10px; margin-top:12px; }
+  .meth:first-of-type { border-top:0; margin-top:0; padding-top:0; }
+  .meth small { display:block; color:var(--mute); font-size:13px; margin-top:4px; }
+  .meter { height:14px; background:#e9eef6; border-radius:7px; overflow:hidden; margin-top:8px; }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,#2e9d63,#f7a81b); transition:width .12s linear; }
+  ul.res { margin:6px 0 0; padding-left:20px; font-size:15px; }
+  .hide { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LINE 跳 Safari 實測</h1>
+  <p>會議記錄・可行性測試（不是正式系統）</p>
+</header>
+<main>
+  <div id="fatal" class="banner bad hide"></div>
+
+  <!-- ── 出發頁 ── -->
+  <section id="viewStart" class="hide">
+    <div class="card">
+      <h2>您現在用的瀏覽器</h2>
+      <p id="startWhere" class="big"></p>
+      <p id="startHint" class="mute"></p>
+    </div>
+    <div class="card">
+      <h2>這一頁給您的測試身分</h2>
+      <p class="big" id="startName"></p>
+      <p class="mute">等一下跳到 Safari 後，畫面上要出現同一個名字，才算「身分有帶過去」。</p>
+    </div>
+    <div class="card">
+      <h2>請依序試這四種方法</h2>
+      <p class="mute">每按一個：看 Safari 有沒有自己跳出來 → 看完結果 → 切回 LINE 這一頁 → 再按下一個。</p>
+      <div class="meth">
+        <a id="mA" class="btn off" href="#">方法 1：點連結</a>
+        <small>連結帶著 LINE 官方的「用外部瀏覽器開啟」參數。</small>
+      </div>
+      <div class="meth">
+        <a id="mB" class="btn off" href="#" target="_blank" rel="noopener">方法 2：點連結（另開視窗）</a>
+        <small>同上，但用「另開新視窗」的方式。</small>
+      </div>
+      <div class="meth">
+        <button id="mC" class="btn" disabled onclick="goMethodC()">方法 3：按鈕（由程式帶過去）</button>
+        <small>按下去由程式換頁，不是直接點連結。</small>
+      </div>
+      <div class="meth">
+        <a id="mD" class="btn soft" href="#">方法 4：全自動（進頁面就自己跳）</a>
+        <small>按下去會先換到另一頁，那一頁不用您再點任何東西，應該自己跳去 Safari。</small>
+      </div>
+    </div>
+    <div id="startMsg" class="banner tip hide"></div>
+  </section>
+
+  <!-- ── 全自動的中繼頁 ── -->
+  <section id="viewAuto" class="hide">
+    <div class="card">
+      <h2>方法 4：全自動</h2>
+      <p id="autoMsg">正在準備入場券，請不要點任何東西…</p>
+      <a id="autoBack" class="btn soft hide" href="#">回到四種方法的清單</a>
+    </div>
+  </section>
+
+  <!-- ── 抵達頁 ── -->
+  <section id="viewArrive" class="hide">
+    <div id="arrWhere" class="banner"></div>
+    <div class="card">
+      <h2>這次用的方法</h2>
+      <p class="big" id="arrMethod"></p>
+    </div>
+    <div class="card">
+      <h2>身分有沒有帶過來</h2>
+      <p id="arrId">正在兌換入場券…</p>
+      <ul class="res" id="arrIdList"></ul>
+    </div>
+    <div class="card">
+      <h2>麥克風能不能用</h2>
+      <p class="mute">按下去會跳出「允許使用麥克風」，請按允許，然後對著手機講幾句話。</p>
+      <button class="btn" id="micBtn" onclick="micTest()">🎙️ 測麥克風（5 秒）</button>
+      <div class="meter"><i id="micBar"></i></div>
+      <p id="micMsg"></p>
+    </div>
+    <div class="card">
+      <h2>接下來</h2>
+      <p class="mute">看完請切回 LINE，回到剛才那一頁試下一個方法。四個都試完跟 Claude 說「測完了」。</p>
+      <a id="arrBack" class="btn soft hide" href="#">（還在 LINE 裡時）回到四種方法的清單</a>
+    </div>
+  </section>
+</main>
+
+<script>
+var FN = 'https://dkzpznvhqzvpeiajyyab.supabase.co/functions/v1/minutes-test'; // 3521 測試專案
+var Q = new URLSearchParams(location.search);
+var KEY = Q.get('k') || '';
+var TICKET = Q.get('t') || '';
+var METHOD = Q.get('m') || '';
+var RUN = Q.get('r') || '';
+var AUTO = Q.get('auto') === '1';
+var UA = navigator.userAgent || '';
+var IN_LINE = /\bLine\//i.test(UA);
+var METHOD_NAME = { A: '方法 1：點連結', B: '方法 2：點連結（另開視窗）', C: '方法 3：按鈕（由程式帶過去）', D: '方法 4：全自動' };
+
+function $(id) { return document.getElementById(id); }
+function show(id) { $(id).classList.remove('hide'); }
+function fatal(msg) { var f = $('fatal'); f.textContent = msg; f.classList.remove('hide'); }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+// 現在是哪個瀏覽器（只用來顯示與回報，不拿來做任何權限判斷）
+function browserName() {
+  if (IN_LINE) return 'LINE 內建瀏覽器';
+  if (/CriOS\//.test(UA)) return 'Chrome（iPhone）';
+  if (/FxiOS\//.test(UA)) return 'Firefox（iPhone）';
+  if (/EdgiOS\//.test(UA)) return 'Edge（iPhone）';
+  if (/FBAN|FBAV|Instagram/.test(UA)) return '其他 App 的內建瀏覽器';
+  if (/iPhone|iPad|iPod/.test(UA) && /Safari\//.test(UA)) return 'Safari';
+  if (/Android/.test(UA)) return 'Android 瀏覽器';
+  return '電腦或其他瀏覽器';
+}
+
+function api(action, params, body) {
+  var url = FN + '?a=' + action + '&k=' + encodeURIComponent(KEY) + (params || '');
+  return fetch(url, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); });
+}
+// 回報這一步：失敗不影響測試
+function report(method, stage, extra) {
+  var data = { run: RUN, method: method, stage: stage, at: new Date().toISOString(), browser: browserName(), inLine: IN_LINE, ua: UA, standalone: !!navigator.standalone };
+  for (var k in (extra || {})) data[k] = extra[k];
+  return api('jumplog', '&r=' + encodeURIComponent(RUN) + '&m=' + method + '&g=' + stage, data).catch(function () {});
+}
+function newTicket(name) {
+  return api('ticket_new', '', { name: name }).then(function (j) {
+    if (!j || !j.ok) throw new Error((j && j.code) || 'FAILED');
+    return j.ticket;
+  });
+}
+// 目的地網址：同一頁，帶入場券與 LINE 官方的 openExternalBrowser=1
+function targetUrl(method, ticket) {
+  return location.origin + location.pathname + '?k=' + encodeURIComponent(KEY) + '&r=' + encodeURIComponent(RUN) +
+    '&m=' + method + '&t=' + ticket + '&openExternalBrowser=1';
+}
+function startUrl() { return location.origin + location.pathname + '?k=' + encodeURIComponent(KEY) + '&r=' + encodeURIComponent(RUN); }
+
+// ── 出發頁 ──────────────────────────────────────────────
+var NAME = '';
+var urlC = '';
+function initStart() {
+  show('viewStart');
+  if (!RUN) RUN = Math.random().toString(36).slice(2, 8);
+  try {
+    NAME = sessionStorage.getItem('mt_jump_name') || '';
+    if (!NAME) { NAME = '測試社友 ' + (1000 + Math.floor(Math.random() * 9000)); sessionStorage.setItem('mt_jump_name', NAME); }
+  } catch (e) { NAME = '測試社友 ' + (1000 + Math.floor(Math.random() * 9000)); }
+  $('startName').textContent = NAME;
+  $('startWhere').textContent = browserName();
+  $('startHint').textContent = IN_LINE
+    ? '✅ 這是 LINE 內建瀏覽器，可以開始測。'
+    : '⚠️ 這一頁不是在 LINE 內建瀏覽器裡。請把網址貼到 LINE 聊天室（例如傳給自己），再從 LINE 點開。';
+  report('S', 'open', { name: NAME });
+  $('mD').href = startUrl() + '&auto=1';
+  prepareTickets();
+  // 從 Safari 切回 LINE 時，入場券可能已經用掉或過期，重新準備一批
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) prepareTickets(); });
+}
+var preparing = false;
+function prepareTickets() {
+  if (preparing) return;
+  preparing = true;
+  ['mA', 'mB'].forEach(function (id) { $(id).classList.add('off'); });
+  $('mC').disabled = true;
+  // 先把入場券準備好、做成真正的連結，使用者按下去的那一刻不用再等網路（等過之後有些瀏覽器就不當作是「使用者點的」）
+  Promise.all([newTicket(NAME), newTicket(NAME), newTicket(NAME)]).then(function (t) {
+    $('mA').href = targetUrl('A', t[0]);
+    $('mB').href = targetUrl('B', t[1]);
+    urlC = targetUrl('C', t[2]);
+    ['mA', 'mB'].forEach(function (id) { $(id).classList.remove('off'); });
+    $('mC').disabled = false;
+    $('startMsg').classList.add('hide');
+  }).catch(function (e) {
+    var m = $('startMsg'); m.className = 'banner bad';
+    m.textContent = '準備入場券失敗（' + e.message + '）。請確認網路後重新整理這一頁。';
+  }).then(function () { preparing = false; });
+}
+$('mA').addEventListener('click', function () { report('A', 'leave'); });
+$('mB').addEventListener('click', function () { report('B', 'leave'); });
+function goMethodC() { report('C', 'leave'); location.href = urlC; }
+
+// ── 方法 4 的中繼頁：進來就自己跳 ───────────────────────────
+function initAuto() {
+  show('viewAuto');
+  $('autoBack').href = startUrl();
+  var name = '';
+  try { name = sessionStorage.getItem('mt_jump_name') || ''; } catch (e) {}
+  if (!name) name = '測試社友（全自動）';
+  report('D', 'leave', { name: name });
+  newTicket(name).then(function (t) {
+    $('autoMsg').textContent = '入場券好了，正在自動跳到 Safari…（如果 5 秒後還停在這一頁，就是這個方法沒有用）';
+    location.replace(targetUrl('D', t));
+    setTimeout(function () { show('autoBack'); }, 5000);
+  }).catch(function (e) {
+    $('autoMsg').textContent = '準備入場券失敗（' + e.message + '）。';
+    show('autoBack');
+  });
+}
+
+// ── 抵達頁 ──────────────────────────────────────────────
+function initArrive() {
+  show('viewArrive');
+  var w = $('arrWhere');
+  if (IN_LINE) {
+    w.className = 'banner bad';
+    w.textContent = '❌ 還在 LINE 內建瀏覽器裡——這個方法沒有跳出去。';
+    $('arrBack').href = startUrl();
+    show('arrBack');
+  } else {
+    w.className = 'banner ok';
+    w.textContent = '✅ 已經跳出 LINE，現在是：' + browserName();
+  }
+  $('arrMethod').textContent = METHOD_NAME[METHOD] || ('未知（' + METHOD + '）');
+
+  // 把入場券從網址列拿掉：不留在瀏覽紀錄，也避免重新整理時再用一次
+  try { history.replaceState(null, '', location.pathname + '?k=' + encodeURIComponent(KEY) + '&r=' + encodeURIComponent(RUN) + '&m=' + METHOD + '&done=1'); } catch (e) {}
+
+  var result = { first: null, second: null };
+  api('ticket_use', '&t=' + encodeURIComponent(TICKET)).then(function (j) {
+    result.first = j;
+    var list = $('arrIdList');
+    if (j && j.ok) {
+      $('arrId').innerHTML = '✅ 帶到了，您是：<b class="big">' + esc(j.name) + '</b>';
+      list.innerHTML += '<li>入場券從發出到兌換：' + j.ageSec + ' 秒</li>';
+    } else {
+      $('arrId').textContent = '❌ 沒有帶到（' + ((j && j.code) || '沒有回應') + '）';
+    }
+    // 同一張再用一次：應該被拒絕，才代表別人撿到這個網址也沒用
+    return api('ticket_use', '&t=' + encodeURIComponent(TICKET));
+  }).then(function (j2) {
+    result.second = j2;
+    $('arrIdList').innerHTML += (j2 && !j2.ok)
+      ? '<li>同一張入場券再用一次：被拒絕 ✅（用過就作廢）</li>'
+      : '<li>同一張入場券再用一次：竟然成功 ❌（不應該）</li>';
+  }).catch(function (e) {
+    $('arrId').textContent = '❌ 連不到雲端（' + e.message + '）';
+    result.error = e.message;
+  }).then(function () {
+    report(METHOD || 'X', 'arrive', { ticket: result });
+  });
+}
+
+// 已經兌換過的頁面被重新整理（網址變成 done=1）
+function initDone() {
+  show('viewArrive');
+  var w = $('arrWhere');
+  w.className = IN_LINE ? 'banner bad' : 'banner ok';
+  w.textContent = (IN_LINE ? '還在 LINE 內建瀏覽器。' : '現在是：' + browserName() + '。') + '這一頁的入場券已經用過了。';
+  $('arrMethod').textContent = METHOD_NAME[METHOD] || '';
+  $('arrId').textContent = '（已兌換過，重新整理不會再兌換一次）';
+  if (IN_LINE) { $('arrBack').href = startUrl(); show('arrBack'); }
+}
+
+// 麥克風：只確認要得到權限、真的有聲音進來，不錄、不上傳
+function micTest() {
+  var btn = $('micBtn'), msg = $('micMsg');
+  btn.disabled = true; msg.textContent = '正在要求麥克風…';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    msg.textContent = '❌ 這個瀏覽器不提供麥克風功能。'; btn.disabled = false;
+    report(METHOD || 'X', 'mic', { mic: 'UNSUPPORTED' }); return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    var ctx = new Ctx(), an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    var buf = new Float32Array(an.fftSize), peak = 0, t0 = Date.now();
+    msg.textContent = '麥克風已開啟，請講幾句話…';
+    var timer = setInterval(function () {
+      an.getFloatTimeDomainData(buf);
+      var sum = 0; for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      var level = Math.sqrt(sum / buf.length);
+      if (level > peak) peak = level;
+      $('micBar').style.width = Math.min(100, Math.round(level * 400)) + '%';
+      if (Date.now() - t0 > 5000) {
+        clearInterval(timer);
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        try { ctx.close(); } catch (e) {}
+        $('micBar').style.width = '0';
+        var heard = peak > 0.01;
+        msg.textContent = heard ? '✅ 麥克風可以用，有收到聲音。' : '⚠️ 麥克風開得起來，但這 5 秒幾乎沒有聲音（可能沒有講話）。';
+        btn.disabled = false;
+        report(METHOD || 'X', 'mic', { mic: heard ? 'OK' : 'SILENT', peak: Math.round(peak * 10000) / 10000 });
+      }
+    }, 100);
+  }).catch(function (e) {
+    msg.textContent = '❌ 麥克風開不起來（' + (e && e.name || '未知') + '）。如果剛才按了「不允許」，請到設定裡重新允許。';
+    btn.disabled = false;
+    report(METHOD || 'X', 'mic', { mic: 'DENIED', error: e && e.name });
+  });
+}
+
+// ── 進入點 ──────────────────────────────────────────────
+(function () {
+  if (!KEY) { fatal('網址少了測試代碼。請用 Claude 給您的完整網址開啟（網址最後面有 ?k=…）。'); return; }
+  if (TICKET) initArrive();
+  else if (Q.get('done') === '1') initDone();
+  else if (AUTO) initAuto();
+  else initStart();
+})();
+</script>
+</body>
+</html>
