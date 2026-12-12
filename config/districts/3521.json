@@ -18,6 +18,8 @@
   "grantsEnabled": true,
   "photoEnabled": true,
   "bulletinEnabled": true,
+  "mcScriptEnabled": true,
+  "mcScriptUrl": "https://mc-script-alpha.vercel.app",
   "emailDomain": "rotary3521.org",
   "divisions": [
     {

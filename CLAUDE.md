@@ -110,6 +110,7 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 | `my-photos.js` | 社友在 LINE 看自己的活動照片（`line.html?p=photos`，見「活動照片找人」）。 |
 | `bulletin-desk.js` | 社刊：快捷列「📰 社刊」按鈕、開啟編輯台的視窗、編輯台與主頁之間的橋（見「社刊」）。 |
 | `bulletin-line.js` | 社刊：社友在 LINE 閱讀（行事曆社內行程的「📰 看本期社刊」、`line.html?p=bulletin`，見「社刊」）。 |
+| `mc-desk.js` | 「🎤 司儀稿」按鈕：向雲端拿入場券、開新分頁到司儀稿網站（見「司儀稿」）。 |
 | `bulletin/` | 社刊編輯台與預覽頁，**由社刊專案匯出的成品，不要直接改**（見「社刊」）。 |
 | `checkin-core.js` | 報到的純函式（應到名單、合併報到紀錄、統計）與社友在 LINE 自己報名的算法（`selfReg*`），`index.html` 與 `checkin.html` 共用，可用 node 直接測。 |
 | `stub.js` | 在 node 裡 require `test.js` 用的 DOM/Supabase 假物件。 |
@@ -252,6 +253,17 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
   - **後面的訊息更正前面的內容**（2026-11-30，使用者在 3521 實測認可）：提示詞規定以較後面的訊息為準並在 warnings 寫明改了什麼；換主講人時不可把原本那人的介紹套到新的人身上；程序表插入項目時有寫位置才插入並順延其後時間、逐項列入 warnings，沒寫位置就不動、只提醒。這是「人名時間一律不改」的唯一例外，若要收回就把提示詞那一段刪掉。3521 的模型由使用者比較後選定 `claude-sonnet-5-5`（不要自行更換）。
 - **`bulletin/` 是匯出的成品**：原始碼在社刊專案（ES module，無 npm 依賴）。要改編輯台或閱讀頁，改社刊專案後執行 `node scripts/export-to-registration.mjs`（會改成相對路徑、換成雲端版資料存取層、所有引用加版本號），再把這裡的 `bulletin/` 一起 commit。社刊專案另有對 3521 真實雲端的整合實測 `node scripts/live-check-3521.mjs`（會建立一期測試社刊、測完刪除；只連 3521）。
 - 3521 測試社「北安扶輪社」已開放社刊（2026-11-29）。
+
+### 司儀稿（2026-12-12，分支 `feature/mc-script`；3521 已上，**3523 尚未開放**）
+
+司儀稿是**另一個網站**（專案在 `/Users/fruit/Documents/AI Agent/司儀講稿`，Next.js，網址 `https://mc-script-alpha.vercel.app`）：貼流程自動切段、寫稿、上台提詞。報名系統只負責「確認是哪一社、有沒有開放」然後把人帶過去；**講稿不存在報名系統裡**，這裡的任何操作都不碰 `app_storage`、不呼叫 `saveToStorage()`。
+
+- **開放**：地區設定檔 `mcScriptEnabled`＋`mcScriptUrl`（3521 開、3523 關）＋雲端 `mc_script_clubs.enabled` 逐社開放，預設全關；同一列有每月 AI 次數上限 `ai_monthly_limit`（預設 30）。後台的開關畫面尚未做（計畫放行事曆後台，照社刊⑧的做法），目前只能用 SQL 開。
+- **資料**（`supabase/sql/mc_script.sql`，可重複執行）：`mc_script_clubs`、`mc_script_tickets`（入場券，只存 SHA-256 雜湊）。RLS 開、無 policy。注意 3523 的資料庫裡另有 `mc_events`、`mc_segments`、`mc_notes`、`mc_ai_log` 等表，那是司儀稿網站自己的資料（它直接連 3523 的資料庫），不是報名系統的，不要動。
+- **入場券流程**：`mc-desk.js`（全域 `mcs*`）的 `openMcScript()` → 雲端 `mc_desk_ticket`（社密碼＋已開放）拿一次性入場券（60 秒內有效）→ 開新分頁到 `<mcScriptUrl>/enter#d=<地區代號>&t=<入場券>` → 司儀稿的伺服器呼叫 `mc_ticket_use` 兌換（刪掉並回傳社名，同一張只能用一次）。**社密碼不離開報名系統。** 司儀稿之後用 `mc_club_status` 查某社有沒有開放與 AI 上限（這兩個動作不用密碼，只回社名／開關／上限）。
+- **雲端**（`mc-script.ts`，在 `lib.ts` 轉送）：`mc_desk_status`／`mc_desk_ticket`＝社密碼；`mc_ticket_use`／`mc_club_status`＝不用密碼；`mc_admin_get`／`mc_admin_save`＝行事曆後台密碼。測試 `deno run --no-check --node-modules-dir=none -A supabase/tests/mc_script.ts`（36 項）。
+- **按鈕**：`#mcScriptBtn`（社刊按鈕後面），`mcsRefreshButton()` 由 `updateRolePermissionsUI()` 呼叫、同一社 5 分鐘只問一次。iPad 的 Safari 只允許「按下去的那一刻」開新分頁，所以 `openMcScript()` 先開空白分頁佔位、拿到入場券再導過去；連空白分頁都被擋時改顯示一顆連結（`mcsShowLink`）讓使用者自己點。**不要改成 `await` 之後才 `window.open`。**
+- 新增地區時：司儀稿專案的 `lib/district.ts` 要加上那個地區的雲端小程式網址（它只認寫死在裡面的地區）。
 
 ### 刪除社友與已送出的報名表（2026-11-14）
 
