@@ -18,7 +18,7 @@ window.DISTRICT = {
   "grantsEnabled": true,
   "photoEnabled": true,
   "bulletinEnabled": true,
-  "mcScriptEnabled": false,
+  "mcScriptEnabled": true,
   "mcScriptUrl": "https://mc-script-alpha.vercel.app",
   "emailDomain": "rotary3523.org",
   "divisions": [
