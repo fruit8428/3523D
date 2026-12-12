@@ -14,6 +14,7 @@ import { photoAdmin, photoDesk } from "./portraits.ts";
 import { photoJobDone, photoJobs, photoMine } from "./photos.ts";
 import { handleGrants } from "./grants.ts";
 import { bulletinAdmin, bulletinDesk, bulletinGuest, bulletinMember } from "./bulletin.ts";
+import { mcAdmin, mcDesk, mcPublic } from "./mc-script.ts";
 import { agendaReply, backupReminder, CalError, governorDigest, clubReminder, parseAgendaKeyword, handleAdmin as calAdmin, handleDesk as calDesk, handleMember as calMember } from "./calendar.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -464,6 +465,24 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
     if (String(body.adminPassword || "") !== deps.calendarAdminPassword) { await sleep(1000); fail("CAL_ADMIN_AUTH_FAILED"); }
     const names = ((await loadState(deps, false)).divisionsData || []).flatMap((d: Any) => (d.clubs || []).map((c: Any) => String(c.name)));
     return await bulletinAdmin(action, body, { admin: deps.admin, fail }, names);
+  }
+
+  // ---------- 司儀稿（另一個網站；這裡只管「哪些社開放」與發入場券）----------
+  // 司儀稿系統的伺服器呼叫（不用密碼）：兌換入場券、查某社有沒有開放。
+  if (action === "mc_ticket_use" || action === "mc_club_status") return await mcPublic(action, body, { admin: deps.admin, fail });
+  // 司儀（社的登入密碼）：查本社有沒有開放、拿一張入場券。
+  if (action.startsWith("mc_desk_")) {
+    const club = String(body.club || "");
+    const state = await loadState(deps, true);
+    checkClubPassword(deps, state, club, body.clubPassword);
+    return await mcDesk(action, body, { admin: deps.admin, fail }, club);
+  }
+  // 行事曆後台（後台密碼）：逐社開放司儀稿、每月 AI 次數上限，預設全部關閉。
+  if (action.startsWith("mc_admin_")) {
+    if (!deps.calendarAdminPassword) fail("CAL_ADMIN_DISABLED");
+    if (String(body.adminPassword || "") !== deps.calendarAdminPassword) { await sleep(1000); fail("CAL_ADMIN_AUTH_FAILED"); }
+    const names = ((await loadState(deps, false)).divisionsData || []).flatMap((d: Any) => (d.clubs || []).map((c: Any) => String(c.name)));
+    return await mcAdmin(action, body, { admin: deps.admin, fail }, names);
   }
 
   // 運算程式（GitHub）比對完成後呼叫：通知系統管理者去按「發送通知」。用排程密碼（calendar_settings.cron_secret）把關
