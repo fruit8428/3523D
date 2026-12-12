@@ -11,7 +11,12 @@ export interface McCtx {
   admin: Any;
   fail: (code: string, message?: string) => never;
   now?: number;
+  usage?: (ticket: string) => Promise<Record<string, number> | null>;   // 向司儀稿系統問「各社這個月用了幾次 AI」（index.ts 提供；沒有就不顯示用量）
 }
+// 「用量查詢券」：AI 使用次數記在司儀稿系統那邊。後台要看用量時，這裡發一張一次性的券交給司儀稿系統，
+// 它拿券回來確認（mc_usage_ticket_use）「真的是這個地區的後台在問」才回答。和入場券放同一張表，社名欄固定寫這個記號；
+// 這個記號不是任何社的名字，所以拿它去 mc_ticket_use 換不到任何社的身分。
+const USAGE_MARK = "#usage";
 export const MC_TICKET_SECONDS = 60;           // 入場券多久內有效
 export const MC_TICKET_MAX_OPEN = 20;          // 同一社同時最多幾張還沒用的入場券（防連點、防灌爆）
 export const MC_DEFAULT_AI_LIMIT = 30;         // 每月 AI 次數上限的預設值
@@ -79,6 +84,14 @@ export async function mcPublic(action: string, body: Any, ctx: McCtx): Promise<A
     if (!st.enabled) ctx.fail("MC_TICKET_BAD");                 // 發券之後這 60 秒內被管理者關閉
     return { ok: true, club, aiLimit: st.aiLimit };
   }
+  if (action === "mc_usage_ticket_use") {
+    const ticket = String((body && body.ticket) || "");
+    if (!TICKET.test(ticket)) ctx.fail("MC_TICKET_BAD");
+    const { data, error } = await ctx.admin.from("mc_script_tickets").delete().eq("ticket_hash", await sha256(ticket)).eq("club_name", USAGE_MARK).gt("expires_at", iso(ctx)).select("club_name");
+    if (error) dbFail(ctx, error);
+    if (!(data && data[0])) ctx.fail("MC_TICKET_BAD");
+    return { ok: true };
+  }
   if (action === "mc_club_status") {
     const club = String((body && body.club) || "").slice(0, 60);
     if (!club) ctx.fail("BAD_REQUEST");
@@ -106,8 +119,20 @@ export async function mcAdmin(action: string, body: Any, ctx: McCtx, clubNames: 
   }
   const on = await ctx.admin.from("mc_script_clubs").select("club_name,enabled,ai_monthly_limit,updated_at").order("club_name", { ascending: true });
   if (on.error) dbFail(ctx, on.error);
+  // 各社這個月的 AI 用量：只在「讀取」時問（儲存時不問，免得每按一次都多等）。問不到就回 null，後台照常可以開關。
+  let usage: Record<string, number> | null = null;
+  if (action === "mc_admin_get" && ctx.usage) {
+    try {
+      const ticket = newTicket();
+      const ins = await ctx.admin.from("mc_script_tickets").insert({ ticket_hash: await sha256(ticket), club_name: USAGE_MARK, expires_at: iso(ctx, MC_TICKET_SECONDS), created_at: iso(ctx) });
+      if (!ins.error) {
+        const got = await ctx.usage(ticket);
+        if (got && typeof got === "object") { usage = {}; for (const k of Object.keys(got)) { const n = Math.round(Number(got[k])); if (Number.isFinite(n) && n > 0) usage[String(k).slice(0, 60)] = n; } }
+      }
+    } catch (_e) { usage = null; }
+  }
   return {
-    ok: true, defaultAiLimit: MC_DEFAULT_AI_LIMIT,
+    ok: true, defaultAiLimit: MC_DEFAULT_AI_LIMIT, usage,
     clubs: (on.data || []).map((r: Any) => ({ club: r.club_name, enabled: !!r.enabled, aiLimit: limitOf(r.ai_monthly_limit, MC_DEFAULT_AI_LIMIT), at: r.updated_at })),
   };
 }

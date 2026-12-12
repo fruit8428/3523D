@@ -73,6 +73,17 @@ const deps: Deps = {
     await lineApi("/v2/bot/message/reply", { method: "POST", body: JSON.stringify({ replyToken, messages }) });
   },
   calendarAdminPassword: (Deno.env.get("CALENDAR_ADMIN_PASSWORD") || "").trim(),
+  // 司儀稿系統（另一個網站）：問各社這個月用了幾次 AI。ref＝這個地區的 Supabase 專案代號，司儀稿系統用它認出是哪個地區、再回頭驗券。
+  mcUsage: async (ticket: string) => {
+    const base = (Deno.env.get("MC_SCRIPT_URL") || "https://mc-script-alpha.vercel.app").trim().replace(/\/+$/, "");
+    const res = await fetch(base + "/api/district/usage", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: new URL(SUPABASE_URL).hostname.split(".")[0], t: ticket }),
+      signal: AbortSignal.timeout(7000),
+    });
+    const j = await res.json();
+    return j && j.ok && j.usage && typeof j.usage === "object" ? j.usage : null;
+  },
   push: {
     token: PUSH_TOKEN,
     password: (Deno.env.get("LINE_PUSH_PASSWORD") || "").trim(),

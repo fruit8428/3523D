@@ -29,6 +29,7 @@ export interface Deps {
   broadcast: (eventKey: string) => Promise<void>;      // 通知櫃台報到頁有人報到（失敗沒關係，櫃台 8 秒內會自己抓到）
   defaultClubPassword: string;                         // 地區的各社預設密碼（沒有就空字串）
   push?: PushDeps;                                     // LINE 推播（沒有開放的地區不提供）
+  mcUsage?: (ticket: string) => Promise<Record<string, number> | null>;   // 向司儀稿系統問各社本月 AI 用量（見 mc-script.ts）
   calendarAdminPassword?: string;                      // 行事曆後台密碼（secret CALENDAR_ADMIN_PASSWORD；空字串＝後台關閉）
   reply?: (replyToken: string, messages: Any[]) => Promise<void>;   // LINE 聊天室回覆（Webhook 用；不算推播額度）
   liffId?: string;                                     // 地區的 LIFF ID（secret LINE_LIFF_ID；聊天室回覆的連結用）
@@ -469,7 +470,7 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
 
   // ---------- 司儀稿（另一個網站；這裡只管「哪些社開放」與發入場券）----------
   // 司儀稿系統的伺服器呼叫（不用密碼）：兌換入場券、查某社有沒有開放。
-  if (action === "mc_ticket_use" || action === "mc_club_status") return await mcPublic(action, body, { admin: deps.admin, fail });
+  if (action === "mc_ticket_use" || action === "mc_club_status" || action === "mc_usage_ticket_use") return await mcPublic(action, body, { admin: deps.admin, fail });
   // 司儀（社的登入密碼）：查本社有沒有開放、拿一張入場券。
   if (action.startsWith("mc_desk_")) {
     const club = String(body.club || "");
@@ -482,7 +483,7 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
     if (!deps.calendarAdminPassword) fail("CAL_ADMIN_DISABLED");
     if (String(body.adminPassword || "") !== deps.calendarAdminPassword) { await sleep(1000); fail("CAL_ADMIN_AUTH_FAILED"); }
     const names = ((await loadState(deps, false)).divisionsData || []).flatMap((d: Any) => (d.clubs || []).map((c: Any) => String(c.name)));
-    return await mcAdmin(action, body, { admin: deps.admin, fail }, names);
+    return await mcAdmin(action, body, { admin: deps.admin, fail, usage: deps.mcUsage }, names);
   }
 
   // 運算程式（GitHub）比對完成後呼叫：通知系統管理者去按「發送通知」。用排程密碼（calendar_settings.cron_secret）把關

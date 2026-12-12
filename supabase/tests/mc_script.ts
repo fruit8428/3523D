@@ -133,3 +133,27 @@ tablesMissing = false;
 
 ok("整個過程沒有寫過 app_storage", appStorageWrites === 0);
 ok("既有動作不受影響：社刊的 status 還是照舊回應", (await call({ action: "bulletin_desk_status", club: "松山社", clubPassword: "pw1" })).ok === true);
+
+// ---------- 行事曆後台看各社本月 AI 用量（用量記在司儀稿系統；用一次性的「用量查詢券」去問）----------
+deps.calendarAdminPassword = "adminpw"; tablesMissing = false;
+const A = (action: string, extra: any = {}) => call({ action, adminPassword: "adminpw", ...extra });
+let asked: string[] = [];
+delete deps.mcUsage;
+ok("沒接上司儀稿系統：後台照常讀得到清單，用量是 null", ((x) => x.ok && x.usage === null && Array.isArray(x.clubs))(await A("mc_admin_get")));
+deps.mcUsage = async (t: string) => { asked.push(t); return { 松山社: 7, 怪社: -3, 北區社: "2" as any }; };
+let u = await A("mc_admin_get");
+ok("讀取時帶回各社本月用量（負數、零不列）", u.ok && u.usage && u.usage["松山社"] === 7 && u.usage["北區社"] === 2 && !("怪社" in u.usage), u.usage);
+const ut = asked[0];
+ok("查詢券是 43 字的亂碼，資料表只存雜湊，社名欄是記號不是真的社", /^[A-Za-z0-9_-]{43}$/.test(ut) && T.mc_script_tickets.some((x) => x.club_name === "#usage") && !JSON.stringify(T.mc_script_tickets).includes(ut));
+ok("查詢券拿去當入場券：換不到任何社的身分", (await call({ action: "mc_ticket_use", ticket: ut })).code === "MC_TICKET_BAD");
+asked = []; u = await A("mc_admin_get"); const ut2 = asked[0];
+ok("司儀稿系統回頭驗券：對的券通過，而且只能用一次", (await call({ action: "mc_usage_ticket_use", ticket: ut2 })).ok === true && (await call({ action: "mc_usage_ticket_use", ticket: ut2 })).code === "MC_TICKET_BAD");
+ok("亂猜的券、格式不對的券：擋下", (await call({ action: "mc_usage_ticket_use", ticket: "Z".repeat(43) })).code === "MC_TICKET_BAD" && (await call({ action: "mc_usage_ticket_use", ticket: "短" })).code === "MC_TICKET_BAD");
+// 真的入場券不能拿來查用量
+const realTicket = (await call({ action: "mc_desk_ticket", club: "松山社", clubPassword: "pw1" })).ticket;
+ok("社的入場券不能拿來當用量查詢券", !!realTicket && (await call({ action: "mc_usage_ticket_use", ticket: realTicket })).code === "MC_TICKET_BAD");
+asked = [];
+ok("儲存時不去問用量（不多等）", (await A("mc_admin_save", { club: "松山社", aiLimit: 30 })).ok === true && asked.length === 0);
+deps.mcUsage = async () => { throw new Error("連不上"); };
+ok("司儀稿系統連不上：後台照常讀得到清單，用量是 null", ((x) => x.ok && x.usage === null && x.clubs.length > 0)(await A("mc_admin_get")));
+ok("沒帶後台密碼：拿不到用量", (await call({ action: "mc_admin_get" })).code === "CAL_ADMIN_AUTH_FAILED");

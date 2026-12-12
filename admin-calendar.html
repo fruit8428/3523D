@@ -151,6 +151,7 @@
             <h2 class="font-black text-lg">⑨ 司儀稿（允許使用的社）</h2>
             <p class="text-sm text-slate-600 mt-1 leading-relaxed">開放後，該社的人用社的登入密碼進報名系統，會看到「🎤 司儀稿」，可以貼上流程自動切段、寫講稿、上台提詞；同社的人都看得到本社的稿。<b>預設全部關閉</b>。建立新稿、重新切分、請 AI 修改流程會用到 <b>AI，每用一次都有費用</b>，所以每個社有每月次數上限（用完後仍可建稿，只是改用時間自動切分）。關閉某一社後，該社<b>不能再建立新稿、不能用 AI</b>，按鈕也會消失；<b>已經建好的稿，有連結的人仍然打得開</b>。開關之後最慢約 2 分鐘生效。</p>
             <div id="msList" class="mt-3"><span class="text-sm text-slate-500">讀取中…</span></div>
+            <p id="msUsageNote" class="text-xs text-slate-500 mt-1.5"></p>
             <div class="mt-4 text-sm font-bold">開放新的社</div>
             <div class="mt-2 flex flex-wrap gap-2">
                 <select id="msClub" class="min-w-0 flex-1 border border-slate-300 rounded-lg px-3 py-2.5 text-base"></select>
@@ -549,7 +550,7 @@
     // ---------- ⑨ 司儀稿：逐社開放與每月 AI 次數上限（預設關閉） ----------
     // ms＝雲端 mc_script_clubs 的每一列（開過的社都會留著，關閉只是 enabled=false，上限保留）。
     // 司儀稿本身在另一個網站，這裡只管「哪些社可以用」；各社本月用了幾次 AI 記在司儀稿那邊，這裡看不到。
-    let ms = [], msLoaded = false, msDefault = 30;
+    let ms = [], msLoaded = false, msDefault = 30, msUsage = null;   // msUsage：{ 社名: 本月已用次數 }；讀不到是 null
     const MS_LIMITS = [0, 10, 20, 30, 50, 80, 100, 200];
     function msErr(code) { return code === 'MC_TABLE_MISSING' ? '資料表還沒建立：請先在 Supabase 執行 supabase/sql/mc_script.sql。' : errText(code); }
     function msSay(text, bad) { const m = $('msMsg'); m.className = 'mt-2 text-sm font-bold ' + (bad ? 'text-rose-700' : 'text-emerald-700'); m.textContent = text || ''; }
@@ -561,9 +562,11 @@
             return `<div class="px-3 py-2.5 flex flex-wrap items-center gap-2 ${c.enabled ? '' : 'bg-slate-50'}">
                 <span class="font-bold flex-1 min-w-0 ${c.enabled ? '' : 'text-slate-500'}">${E(clubLabel(c.club))}</span>
                 <span class="text-sm ${c.enabled ? 'text-emerald-700 font-bold' : 'text-slate-500'}">${c.enabled ? '✅ 司儀稿開放中' : '已關閉'}</span>
+                ${msUsage ? `<span class="ms-used text-sm ${c.enabled && (msUsage[c.club] || 0) >= c.aiLimit ? 'text-rose-700 font-bold' : 'text-slate-600'}">本月已用 ${msUsage[c.club] || 0} 次${c.enabled && (msUsage[c.club] || 0) >= c.aiLimit ? '（已達上限）' : ''}</span>` : ''}
                 ${c.enabled ? `<label class="flex items-center gap-1 text-sm text-slate-600">AI 每月上限<select onchange="msLimit(${i}, this.value)" class="border border-slate-300 rounded-md px-2 py-1">${limits.map(n => `<option value="${n}"${n === c.aiLimit ? ' selected' : ''}>${n} 次</option>`).join('')}</select></label>` : ''}
                 <button type="button" onclick="msToggle(${i})" class="${c.enabled ? 'text-rose-700' : 'text-blue-700'} font-bold text-sm px-2">${c.enabled ? '關閉' : '重新開放'}</button>
             </div>`; }).join('')}</div>` : '<div class="text-sm text-slate-500">目前沒有開放任何一社。</div>';
+        $('msUsageNote').textContent = msUsage ? '「本月已用」是這個月（台灣時間每月 1 日重新計算）實際用到 AI 的次數；重新整理本頁會更新。' : (msLoaded ? '各社本月的 AI 用量暫時讀不到（不影響開關與上限的設定），請稍後重新整理本頁。' : '');
         const known = new Set(ms.map(c => c.club)), groups = [];
         (state && state.clubInfos || []).forEach(c => { if (known.has(c.name)) return; let g = groups.find(x => x.division === c.division); if (!g) { g = { division: c.division, clubs: [] }; groups.push(g); } g.clubs.push(c); });
         $('msClub').innerHTML = '<option value="">— 請選擇社 —</option>' + groups.map(g => `<optgroup label="${E(g.division)}">${g.clubs.map(c => `<option value="${E(c.name)}">${E(c.code ? c.code + ' ' : '')}${E(c.name)}</option>`).join('')}</optgroup>`).join('');
@@ -571,7 +574,7 @@
     async function msLoad() {
         const r = await api('mc_admin_get');
         if (!r.ok) { $('msList').innerHTML = `<div class="text-sm font-bold text-rose-700">${E(msErr(r.code))}</div>`; return; }
-        msLoaded = true; ms = r.clubs || []; msDefault = Number(r.defaultAiLimit) || 30; msRender();
+        msLoaded = true; ms = r.clubs || []; msDefault = Number(r.defaultAiLimit) || 30; msUsage = r.usage && typeof r.usage === 'object' ? r.usage : null; msRender();
     }
     async function msSave(club, patch, okText) {
         const r = await api('mc_admin_save', Object.assign({ club: club }, patch));
