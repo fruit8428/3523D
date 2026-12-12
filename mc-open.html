@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>司儀稿</title>
+<style>
+    body { margin: 0; font: 18px/1.7 -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: #0f172a; background: #f1f5f9; }
+    main { max-width: 520px; margin: 12vh auto 0; padding: 28px 24px; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; text-align: center; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    p { margin: 0 0 16px; }
+    .err { color: #be123c; font-weight: 700; }
+    a.go, button { display: inline-block; font: inherit; font-weight: 800; padding: 12px 22px; border-radius: 10px; border: 1px solid #3730a3; background: #4338ca; color: #fff; text-decoration: none; cursor: pointer; }
+    button.plain { background: #fff; color: #334155; border-color: #cbd5e1; margin-left: 8px; }
+    .hidden { display: none; }
+</style>
+</head>
+<body>
+<!-- 「🎤 司儀稿」按下去之後開的過場頁（見 mc-desk.js）。
+     這一頁回頭向報名系統那一頁（window.opener）要一張入場券，然後自己跳到司儀稿網站。
+     社密碼不會到這一頁；任何一步失敗都把原因寫出來，不會卡在空白。 -->
+<main>
+    <h1>🎤 司儀稿</h1>
+    <p id="msg">正在開啟司儀稿，請稍候…</p>
+    <p id="manual" class="hidden"><a id="go" class="go" href="#">進入司儀稿</a></p>
+    <p id="again" class="hidden"><button type="button" onclick="start()">再試一次</button><button type="button" class="plain" onclick="window.close()">關閉這一頁</button></p>
+</main>
+<script>
+    var $ = function (id) { return document.getElementById(id); };
+    var timer = 0, tries = 0;
+    function show(text, bad) { $('msg').textContent = text; $('msg').className = bad ? 'err' : ''; }
+    function failed(text) { clearTimeout(timer); show(text, true); $('manual').classList.add('hidden'); $('again').classList.remove('hidden'); }
+    function start() {
+        var mine = ++tries;
+        clearTimeout(timer);
+        $('again').classList.add('hidden'); $('manual').classList.add('hidden');
+        show('正在開啟司儀稿，請稍候…');
+        var api = null;
+        try { api = window.opener && !window.opener.closed && window.opener.mcsTicketUrl; } catch (e) { api = null; }
+        if (typeof api !== 'function') { failed('找不到原本的報名系統頁面（可能已經關掉或重新整理了）。請回到報名系統，再按一次「🎤 司儀稿」。'); $('again').classList.add('hidden'); return; }
+        timer = setTimeout(function () { if (mine === tries) { tries++; failed('等了 20 秒還沒有回應，可能是網路不穩。'); } }, 20000);
+        var p;
+        try { p = window.opener.mcsTicketUrl(); } catch (e) { failed('沒有成功開啟司儀稿，請回到報名系統再按一次。'); return; }
+        Promise.resolve(p).then(function (r) {
+            if (mine !== tries) return;                       // 已經逾時或重試了，這個結果不用
+            clearTimeout(timer);
+            if (!r || !r.url) { failed((r && r.message) || '沒有成功開啟司儀稿，請稍後再試一次。'); return; }
+            // 先把連結放出來（萬一自動跳轉沒有發生，使用者可以自己點），再自己跳過去
+            $('go').href = r.url; $('manual').classList.remove('hidden');
+            show('正在進入司儀稿…如果幾秒後還停在這一頁，請按下面的按鈕。');
+            setTimeout(function () { if (mine === tries) { tries++; failed('這個連結只在 ' + (r.seconds || 60) + ' 秒內有效，已經過期了。'); } }, (r.seconds || 60) * 1000);
+            window.location.replace(r.url);
+        }, function () { if (mine === tries) failed('沒有成功開啟司儀稿，請稍後再試一次。'); });
+    }
+    start();
+</script>
+</body>
+</html>

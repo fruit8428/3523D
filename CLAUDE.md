@@ -256,6 +256,8 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 
 ### 司儀稿（2026-12-12；3521、3523 都已上線，逐社開放）
 
+- **開新分頁的做法**：按鈕按下去就開本站的 `mc-open.html`（過場頁），由它透過 `window.opener.mcsTicketUrl()` 拿入場網址再自己跳過去，失敗會寫出原因。不要改回「先開空白分頁、再由主頁把它導過去」——2026-12-12 在使用者的 Chrome 上發生過新分頁停在 about:blank。改 `mc-desk.js` 要同步改 `index.html` 裡 script 標籤的 `?v=`。
+
 司儀稿是**另一個網站**（專案在 `/Users/fruit/Documents/AI Agent/司儀講稿`，Next.js，網址 `https://mc-script-alpha.vercel.app`）：貼流程自動切段、寫稿、上台提詞。報名系統只負責「確認是哪一社、有沒有開放」然後把人帶過去；**講稿不存在報名系統裡**，這裡的任何操作都不碰 `app_storage`、不呼叫 `saveToStorage()`。
 
 - **開放**：地區設定檔 `mcScriptEnabled`＋`mcScriptUrl`（3521、3523 都已開；3523 於 2026-12-12 開啟）＋雲端 `mc_script_clubs.enabled` 逐社開放，預設全關；同一列有每月 AI 次數上限 `ai_monthly_limit`（預設 30）。由行事曆後台「⑨ 司儀稿（允許使用的社）」逐社開關與調整上限（`admin-calendar.html` 的 `#msSection`、`ms*` 函式，地區設定檔有開才顯示；關閉＝`enabled=false`，上限保留）。各社本月用了幾次 AI 記在司儀稿網站那邊（`mc_ai_log`），後台看不到。
