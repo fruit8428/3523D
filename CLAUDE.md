@@ -258,7 +258,7 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 
 司儀稿是**另一個網站**（專案在 `/Users/fruit/Documents/AI Agent/司儀講稿`，Next.js，網址 `https://mc-script-alpha.vercel.app`）：貼流程自動切段、寫稿、上台提詞。報名系統只負責「確認是哪一社、有沒有開放」然後把人帶過去；**講稿不存在報名系統裡**，這裡的任何操作都不碰 `app_storage`、不呼叫 `saveToStorage()`。
 
-- **開放**：地區設定檔 `mcScriptEnabled`＋`mcScriptUrl`（3521 開、3523 關）＋雲端 `mc_script_clubs.enabled` 逐社開放，預設全關；同一列有每月 AI 次數上限 `ai_monthly_limit`（預設 30）。後台的開關畫面尚未做（計畫放行事曆後台，照社刊⑧的做法），目前只能用 SQL 開。
+- **開放**：地區設定檔 `mcScriptEnabled`＋`mcScriptUrl`（3521 開、3523 關）＋雲端 `mc_script_clubs.enabled` 逐社開放，預設全關；同一列有每月 AI 次數上限 `ai_monthly_limit`（預設 30）。由行事曆後台「⑨ 司儀稿（允許使用的社）」逐社開關與調整上限（`admin-calendar.html` 的 `#msSection`、`ms*` 函式，地區設定檔有開才顯示；關閉＝`enabled=false`，上限保留）。各社本月用了幾次 AI 記在司儀稿網站那邊（`mc_ai_log`），後台看不到。
 - **資料**（`supabase/sql/mc_script.sql`，可重複執行）：`mc_script_clubs`、`mc_script_tickets`（入場券，只存 SHA-256 雜湊）。RLS 開、無 policy。注意 3523 的資料庫裡另有 `mc_events`、`mc_segments`、`mc_notes`、`mc_ai_log` 等表，那是司儀稿網站自己的資料（它直接連 3523 的資料庫），不是報名系統的，不要動。
 - **入場券流程**：`mc-desk.js`（全域 `mcs*`）的 `openMcScript()` → 雲端 `mc_desk_ticket`（社密碼＋已開放）拿一次性入場券（60 秒內有效）→ 開新分頁到 `<mcScriptUrl>/enter#d=<地區代號>&t=<入場券>` → 司儀稿的伺服器呼叫 `mc_ticket_use` 兌換（刪掉並回傳社名，同一張只能用一次）。**社密碼不離開報名系統。** 司儀稿之後用 `mc_club_status` 查某社有沒有開放與 AI 上限（這兩個動作不用密碼，只回社名／開關／上限）。
 - **雲端**（`mc-script.ts`，在 `lib.ts` 轉送）：`mc_desk_status`／`mc_desk_ticket`＝社密碼；`mc_ticket_use`／`mc_club_status`＝不用密碼；`mc_admin_get`／`mc_admin_save`＝行事曆後台密碼。測試 `deno run --no-check --node-modules-dir=none -A supabase/tests/mc_script.ts`（36 項）。
