@@ -73,6 +73,15 @@ CREATE POLICY "Allow anon all operations" ON public.app_storage
 
 換資料庫時要同步改 `index.html`、`test_supabase.js`、`test_supabase2.js` 三處的 URL 與 key。
 
+### 報名主資料每小時自動備份（2026-12-14）
+
+`app_storage` 沒有資料庫層的保護（3523 實際查到 RLS 是關的；網頁用公開金鑰直接讀寫，登入密碼與報名截止都只是畫面擋著）。使用者 2026-12-14 決定：**暫時不上鎖**（要上鎖得把全部讀寫改成經過雲端小程式，工程大），改做備份。
+- `supabase/sql/app_storage_backup.sql`（可重複執行，3521、3523 同一份；**只讀 `app_storage`，不改它的結構與權限**）：表 `app_storage_backups`（RLS 開、無 policy、anon 無權限＝外人讀不到也刪不掉；`data`＝`{key: value}` 整張表的快照）＋ pg_cron `app-storage-backup`（每小時第 7 分）。內容與上一份相同就不存；來源整張空的不存；保留＝3 天內全留、3～60 天每天留最後一份、超過 60 天刪除，但最新 5 份永遠不刪。
+- 四個函式只開放 SQL Editor 與 service_role：`app_storage_backup_list()`（列出備份）、`app_storage_backup_run('manual')`（馬上備份）、`app_storage_backup_peek(編號, 子活動名稱, 社名)`（看某社某活動的報名表，只讀）、`app_storage_backup_restore(編號[, 只還原的 key 陣列])`（還原前自動把現況另存一份 `pre_restore`；主資料換新的 `lastUpdated` 讓開著的電腦自動重讀）。
+- **整個還原會蓋掉備份之後所有社的新報名**，所以只有一社的報名被蓋掉時，用 `peek` 把那一張找出來補回去，不要整個還原。
+- 備份擋不了「資料被讀走」，也不會自己發現有人偷改一兩筆。
+- 給使用者貼 SQL 用的小工具：`備份SQL複製到剪貼簿.command`。
+
 ### Supabase Storage（活動 DM 檔案）
 
 活動 DM（PDF/JPG/PPT）的檔案本體存在 Storage bucket `event-dm`（公開讀取，anon 可 insert/select/update/delete），
