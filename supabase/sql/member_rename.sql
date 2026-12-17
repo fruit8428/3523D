@@ -166,6 +166,13 @@ begin
         update photo_notified set person_key = p_new where club_name = p_club and person_key = p_old;
     end if;
 
+    -- ---------- 總監對社慶／聯合例會的回覆 ----------
+    if to_regclass('public.calendar_gov_replies') is not null then
+        delete from calendar_gov_replies o where o.club_name = p_club and o.person_key = p_old
+           and exists (select 1 from calendar_gov_replies x where x.event_id = o.event_id and x.club_name = p_club and x.person_key = p_new);
+        update calendar_gov_replies set person_key = p_new, full_name = p_name, nickname = p_nick where club_name = p_club and person_key = p_old;
+    end if;
+
     return out;
 end $$;
 

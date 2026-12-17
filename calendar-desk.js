@@ -14,6 +14,8 @@ const CDESK_ERR = {
     CAL_ADMIN_DISABLED: '行事曆後台尚未啟用（雲端小程式沒有設定後台密碼）。',
     CAL_ADMIN_AUTH_FAILED: '行事曆後台密碼不正確。',
     CAL_FORBIDDEN: '您沒有權限執行這個操作。',
+    CAL_HOSTED_LOCKED: '社慶與聯合例會請在「🎉 社慶／聯合例會」修改。',
+    HOSTED_NO_HOST: '這場社慶還沒有指定主辦社。請最高管理員先到「主委指派」把主辦社設為這個活動的主委，再儲存一次。',
     CAL_NOT_FOUND: '找不到這筆行程，可能已被刪除，請重新整理。',
     CAL_NEED_TITLE: '請填寫行程標題。',
     CAL_BAD_TIME: '時間格式不正確，請檢查日期與時間。',
@@ -169,13 +171,13 @@ function cdeskRenderList() {
                     <div class="text-xs font-bold text-slate-500">${cdE(cdWhen(e))}${cdeskTypeName(e.typeId) ? `　<span class="text-blue-700">${cdE(cdeskTypeName(e.typeId))}</span>` : ''}${cancelled ? '　<span class="text-rose-600">已取消</span>' : ''}${past && !cancelled ? '　<span class="text-slate-400">已過</span>' : ''}</div>
                     <div class="font-bold text-slate-900 ${cancelled ? 'line-through text-slate-400' : ''}">${cdE(e.title)}</div>
                     ${e.location ? `<div class="text-xs text-slate-600">📍 ${cdE(e.location)}</div>` : ''}
-                    ${(e.rsvpEnabled || e.registrationKey || (cdeskTab === 'club' && e.layer === 'club')) ? `<div class="mt-1 text-xs flex flex-wrap gap-1.5">${(e.rsvpEnabled || e.registrationKey) ? `<button type="button" onclick="cdeskShowRsvp(${i})" class="px-2 py-0.5 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-full font-bold hover:bg-emerald-100">🙋 表示參加 ${e.rsvpCount || 0} 人（含寶尊眷）・看名單</button>` : ''}${cdeskTab === 'club' && e.layer === 'club' && (e.rsvpEnabled || e.registrationKey) && !cancelled ? `<button type="button" onclick="cdeskProxy('${cdE(e.id)}')" class="px-2 py-0.5 bg-violet-50 border border-violet-300 text-violet-800 rounded-full font-bold hover:bg-violet-100">🙋 代為登記參加</button>` : ''}${cdeskTab === 'club' && e.layer === 'club' ? `<button type="button" onclick="cdeskAttend('${cdE(e.id)}','club')" class="px-2 py-0.5 bg-sky-50 border border-sky-300 text-sky-800 rounded-full font-bold hover:bg-sky-100">✅ 記錄實際出席</button>` : ''}</div>` : ''}
+                    ${e.kind ? '' : (e.rsvpEnabled || e.registrationKey || (cdeskTab === 'club' && e.layer === 'club')) ? `<div class="mt-1 text-xs flex flex-wrap gap-1.5">${(e.rsvpEnabled || e.registrationKey) ? `<button type="button" onclick="cdeskShowRsvp(${i})" class="px-2 py-0.5 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-full font-bold hover:bg-emerald-100">🙋 表示參加 ${e.rsvpCount || 0} 人（含寶尊眷）・看名單</button>` : ''}${cdeskTab === 'club' && e.layer === 'club' && (e.rsvpEnabled || e.registrationKey) && !cancelled ? `<button type="button" onclick="cdeskProxy('${cdE(e.id)}')" class="px-2 py-0.5 bg-violet-50 border border-violet-300 text-violet-800 rounded-full font-bold hover:bg-violet-100">🙋 代為登記參加</button>` : ''}${cdeskTab === 'club' && e.layer === 'club' ? `<button type="button" onclick="cdeskAttend('${cdE(e.id)}','club')" class="px-2 py-0.5 bg-sky-50 border border-sky-300 text-sky-800 rounded-full font-bold hover:bg-sky-100">✅ 記錄實際出席</button>` : ''}</div>` : ''}
                 </div>
                 <div class="flex flex-wrap gap-1.5 shrink-0 text-xs font-bold">
-                    <button type="button" onclick="cdeskOpenForm('edit',${i})" class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-md hover:bg-slate-50">編輯</button>
+                    ${e.kind ? '<span class="text-slate-500 font-normal">請在「🎉 社慶／聯合例會」修改</span>' : `<button type="button" onclick="cdeskOpenForm('edit',${i})" class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-md hover:bg-slate-50">編輯</button>
                     <button type="button" onclick="cdeskOpenForm('copy',${i})" class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-md hover:bg-slate-50">複製</button>
                     <button type="button" onclick="cdeskCancel(${i})" class="px-2.5 py-1.5 bg-white border border-amber-300 text-amber-800 rounded-md hover:bg-amber-50">${cancelled ? '恢復' : '取消行程'}</button>
-                    <button type="button" onclick="cdeskDelete(${i})" class="px-2.5 py-1.5 bg-white border border-rose-300 text-rose-700 rounded-md hover:bg-rose-50">刪除</button>
+                    <button type="button" onclick="cdeskDelete(${i})" class="px-2.5 py-1.5 bg-white border border-rose-300 text-rose-700 rounded-md hover:bg-rose-50">刪除</button>`}
                 </div></div></div>`;
     }).join('');
 }
@@ -339,7 +341,7 @@ function renderCalRsvpBox() {
 function cdRsvpAdd(key) { cdRsvpAddMany([key]); }
 function cdRsvpAddAll() { cdRsvpAddMany(cdRsvpPending().map(p => p.key)); }
 function cdRsvpAddMany(keys) {
-    if (typeof isEventLockedToday !== 'undefined' && isEventLockedToday) { alert('🔒 報名已經截止，無法增刪人員。如需變更請洽活動主委。'); return; }
+    if (typeof isEventLockedToday !== 'undefined' && isEventLockedToday) { alert('🔒 ' + (typeof regLockReason === 'string' ? regLockReason : '報名已經截止') + '，無法增刪人員。如需變更請洽活動主委。'); return; }
     const members = (clubMemberDatabase[selectedClubName] || []);
     let added = 0; const missing = [];
     keys.forEach(k => {

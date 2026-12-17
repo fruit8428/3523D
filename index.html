@@ -17,9 +17,10 @@
     <!-- 地區設定：由 scripts/build-config.js 從 config/districts/<代號>.json 產生，所有地區專屬內容都從這裡來 -->
     <script src="./district-config.js"></script>
     <!-- 報到系統共用邏輯（應到名單與統計的算法，與櫃台報到頁 checkin.html 共用） -->
-    <script src="./checkin-core.js?v=20261126"></script>
-    <script src="./calendar-desk.js?v=20261124"></script>
+    <script src="./checkin-core.js?v=20261217"></script>
+    <script src="./calendar-desk.js?v=20261217"></script>
     <script src="./club-dues.js?v=20261120"></script>
+    <script src="./hosted-events.js?v=20261217"></script>
     <script src="./global-grants.js?v=20261121"></script>
     <script src="./member-portraits.js?v=20261123"></script>
     <script src="./bulletin-desk.js?v=20261129"></script>
@@ -217,6 +218,8 @@
         /* 社慶模式：隱藏一般贊助等級，只顯示「友社花款統一辦理」 */
         body[data-mode="anniversary"] .tier-standard { display: none !important; }
         body:not([data-mode="anniversary"]) .tier-flower { display: none !important; }
+        body[data-noflower="1"] #sponsorshipSelectionBox { display: none !important; }   /* 聯合例會、或主辦社不辦理花款的社慶 */
+        body:not([data-hosted]) .remit-hosted, body[data-hosted] .remit-district { display: none !important; }   /* 社慶／聯合例會：匯給主辦社，不是地區帳號 */
         body[data-mode="anniversary"] #sponsorTierGrid { grid-template-columns: 1fr !important; max-width: 20rem; }
 
         /* Apportionment mode layout adjustments */
@@ -495,6 +498,9 @@
                     <button id="calendarDeskBtn" onclick="openCalendarDesk()" class="hidden px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white border border-sky-700 font-bold rounded-md transition flex items-center gap-1 shadow-sm" title="新增、修改本社或地區的行程；社友會在 LINE 行事曆看到">
                         🗓️ 行事曆管理
                     </button>
+                    <button id="hostedEventsBtn" onclick="openHostedEvents()" class="hidden px-2.5 py-1 bg-pink-600 hover:bg-pink-700 text-white border border-pink-700 font-bold rounded-md transition flex items-center gap-1 shadow-sm" title="建立本社社慶或分區聯合例會、開放報名、確認友社匯款">
+                        🎉 社慶／聯合例會
+                    </button>
                     <button id="bulletinDeskBtn" onclick="openBulletinDesk()" class="hidden px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white border border-teal-800 font-bold rounded-md transition flex items-center gap-1 shadow-sm" title="編輯、發行本社的每週社刊；社友會在 LINE 行事曆的例會行程上看到（需由地區系統管理者開放）">
                         📰 社刊
                     </button>
@@ -648,17 +654,19 @@
                                         <button type="button" onclick="copyRemitAccount()" class="px-2 py-0.5 bg-sky-100 hover:bg-sky-200 text-sky-800 border border-sky-300 rounded text-[11px] font-bold">📋 複製帳號</button></div>
                                     <div>本活動應繳：<b id="remitRequiredAmount" class="text-rose-700 font-mono"></b></div>
                                     <div id="remitRequiredNote" class="hidden text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded p-1.5"></div>
-                                    <div class="mt-1.5 p-2 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 leading-relaxed">
+                                    <div id="remitHostedNote" class="remit-hosted mt-1.5 p-2 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 leading-relaxed"></div>
+                                    <div class="remit-district mt-1.5 p-2 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 leading-relaxed">
                                         ⚠️ <b>匯款備註請填寫貴社全名</b>（例如：<b>南區扶輪社</b>），系統才能自動核對入帳。若銀行 App 沒有備註欄，入帳後請通知活動主委人工指定。
                                     </div>
                                 </div>
                                 <div class="bg-white border border-sky-200 rounded-lg p-2.5 text-xs space-y-2">
                                     <div id="remitStatusLine" class="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded p-2">尚未收到入帳</div>
-                                    <p class="text-[11px] text-slate-600 leading-relaxed">匯款後<b>不需要另外回報</b>：銀行入帳時會自動通知系統，系統依「存摺備註裡的社名」與「金額」核對，通常 10 分鐘內這裡會顯示「已收到您的匯款」。</p>
-                                    <div class="flex flex-wrap items-center gap-2">
+                                    <p class="remit-hosted text-[11px] text-slate-600 leading-relaxed">這筆費用由<b>主辦社收款</b>，不是匯到地區帳號。主辦社收到後會在系統標記「已收款」，這裡就會更新；有問題請直接聯絡主辦社。</p>
+                                    <p class="remit-district text-[11px] text-slate-600 leading-relaxed">匯款後<b>不需要另外回報</b>：銀行入帳時會自動通知系統，系統依「存摺備註裡的社名」與「金額」核對，通常 10 分鐘內這裡會顯示「已收到您的匯款」。</p>
+                                    <div class="remit-district flex flex-wrap items-center gap-2">
                                         <button type="button" onclick="recheckRemitStatus()" class="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold">🔄 重新檢查入帳</button>
                                     </div>
-                                    <p class="text-[10px] text-slate-500">匯款金額請與「本活動應繳」相同。超過一天仍未顯示已收到，請聯絡活動主委人工核對。</p>
+                                    <p class="remit-district text-[10px] text-slate-500">匯款金額請與「本活動應繳」相同。超過一天仍未顯示已收到，請聯絡活動主委人工核對。</p>
                                 </div>
                             </div>
                         </div>
@@ -1134,7 +1142,7 @@
                 </div>
 
                 <!-- 匯款帳號與入帳通知信箱（自動對帳）：帳號給執秘看；信箱由雲端小程式每 10 分鐘讀取上海商銀入帳通知 -->
-                <div class="mt-3 pt-3 border-t border-dashed border-slate-200">
+                <div id="bankMailPanel" class="mt-3 pt-3 border-t border-dashed border-slate-200">
                     <button type="button" onclick="toggleBankMailBox()" class="w-full flex items-center justify-between gap-2 text-left bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg px-3 py-2 transition">
                         <span class="flex items-start gap-2 min-w-0">
                             <span class="text-base">💳</span>
@@ -2603,6 +2611,7 @@
         let currentSubEventIndex = 0;
         let selectedClubName = "臺北市南區扶輪社";
         let isEventLockedToday = false;
+        let regLockReason = '報名已經截止';      // 上鎖的原因（截止、主辦社尚未開放、已取消），由 refreshRegLock 更新
 
         let categoriesData = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
         let divisionsData = JSON.parse(JSON.stringify(DEFAULT_DIVISIONS_DATA));
@@ -2749,6 +2758,7 @@
                         }, parsed.chairConfig);
                     }
                     if (!chairConfig.eventDMs || typeof chairConfig.eventDMs !== 'object') chairConfig.eventDMs = {};
+                    if (!chairConfig.hostedEvents || typeof chairConfig.hostedEvents !== 'object') chairConfig.hostedEvents = {};      // 社慶、聯合例會（主辦社建立）
                     if (!chairConfig.eventDates || typeof chairConfig.eventDates !== 'object') chairConfig.eventDates = {};
                     if (!chairConfig.regDeadlines || typeof chairConfig.regDeadlines !== 'object') chairConfig.regDeadlines = {};
                     chairConfig.bankAccount = Object.assign({ bankName: '上海商業儲蓄銀行', bankCode: '011', branch: '', accountName: '', accountNo: '' }, chairConfig.bankAccount || {});
@@ -2850,10 +2860,19 @@
                     const keyBefore = getActivePaymentKey();
                     const catsBefore = JSON.stringify(categoriesData);
                     const feesBefore = JSON.stringify((chairConfig.subEventFees || {})[getActivePaymentKey()] || {});
+                    const subBefore = keyBefore.slice(keyBefore.indexOf('::') + 2);
                     const applied = await loadFromStorage(guard);
                     if (applied === false) return false;
                     await loadPaymentRecords(guard);
-                    mergeRemoteOrderIntoForm();   // 社友在 LINE 報名／取消的人，併進執秘正在看的這張報名表
+                    // 主辦社可以自己新增、刪除活動，所以子活動的位置可能變了：用名稱重新找到目前這一個；被刪掉了就換到第一個
+                    const subsNow = (categoriesData.find(c => c.id === currentCatId) || {}).subEvents || [];
+                    let subGone = false;
+                    if (subBefore && subsNow.length && subsNow[currentSubEventIndex] !== subBefore) {
+                        const at = subsNow.indexOf(subBefore);
+                        subGone = at < 0; currentSubEventIndex = subGone ? 0 : at;
+                    }
+                    if (subGone && loggedInUser) { currentFormSelectedMembers = []; applyPermissions(); loadCategoryView(); }
+                    else mergeRemoteOrderIntoForm();   // 社友在 LINE 報名／取消的人，併進執秘正在看的這張報名表
                     const after = liveSyncOrderSnapshot();
                     const changedClubs = keyBefore !== getActivePaymentKey() ? [] : Object.keys(after).filter(c => after[c] !== before[c] && c !== selectedClubName);
                     // 主委剛改了這個活動的費用：執秘開著的報名表立刻換成新金額（正在填欄位時先不重畫，避免打斷輸入）
@@ -3013,6 +3032,7 @@
             if (typeof renderChairBankMailSection === 'function') renderChairBankMailSection(); // 主委端帳號／信箱／入帳紀錄
             if (typeof renderPelsInsuranceSection === 'function') renderPelsInsuranceSection(); // 社長當選人研討會：出席方式總覽與旅平險名單
             if (typeof renderArchivePanel === 'function') renderArchivePanel(); // 歷屆備份面板（同樣只用已抓到的資料重畫）
+            if (typeof heInitButton === 'function') heInitButton(); // 「🎉 社慶／聯合例會」按鈕：地區設定檔 hostedEnabled 才顯示
             if (typeof duesRefreshButton === 'function') duesRefreshButton(); // 「💰 推播社費」按鈕：行事曆後台 ④-2 有開放的社才顯示（同一社 5 分鐘內只問一次雲端）
             if (typeof mpRefreshButton === 'function') mpRefreshButton(); // 「📷 大頭照」按鈕：地區設定檔 photoEnabled 且行事曆後台 ⑦ 有開放的社才顯示
             if (typeof blRefreshButton === 'function') blRefreshButton(); // 「📰 社刊」按鈕：地區設定檔 bulletinEnabled 且雲端 bulletin_clubs 有開放的社才顯示
@@ -3158,7 +3178,13 @@
 
             // Sub-Event Dropdown
             const select = document.getElementById('subEventSelect');
-            select.innerHTML = cat.subEvents.map((se, idx) => `<option value="${idx}">${se}</option>`).join('');
+            // 別的分區的聯合例會不列出（最高管理員與主辦社看得到全部）
+            const hiddenSub = se => isHiddenJointEvent(`${cat.id}::${se}`);
+            if (hiddenSub(cat.subEvents[currentSubEventIndex] || '')) {
+                const first = cat.subEvents.findIndex(se => !hiddenSub(se));
+                if (first >= 0) { currentSubEventIndex = first; if (loggedInUser) applyPermissions(); applyCurrentEventMode(); }
+            }
+            select.innerHTML = cat.subEvents.map((se, idx) => hiddenSub(se) && idx !== currentSubEventIndex ? '' : `<option value="${idx}">${se}</option>`).join('');
             select.value = currentSubEventIndex;
 
             updateSubEventContext();
@@ -3406,6 +3432,8 @@
 
         // 主委戰情室即時動態調整費用設定
         function liveUpdateChairFee() {
+            const managedEvent = currentHosted();
+            if (managedEvent && !managedEvent.legacy) return;      // 由主辦社在「社慶／聯合例會」管理
             const compInput = document.getElementById('cfgFeeCompete');
             const mealInput = document.getElementById('cfgFeeMealOnly');
             const annivMealInput = document.getElementById('cfgFeeAnnivMeal');
@@ -3607,7 +3635,7 @@
 
         function toggleMemberSelection(memberId) {
             if (isEventLockedToday) {
-                alert('🔒 報名已經截止，無法增刪人員。如需變更請洽活動主委。');
+                alert('🔒 ' + regLockReason + '，無法增刪人員。如需變更請洽活動主委。');
                 renderMemberMasterTable();
                 return;
             }
@@ -3834,6 +3862,19 @@
             if (!chairConfig.subEventFees[k]) chairConfig.subEventFees[k] = {};
             chairConfig.subEventFees[k][key] = value;
         }
+        // ===== 社慶、分區聯合例會（主辦社自己建立，規格 社慶與圖文選單.md；管理畫面在 hosted-events.js） =====
+        // 回傳 null＝不是這兩種活動（或這個地區還沒啟用）。規則只有一份，在 checkin-core.js 的 hostedInfo（雲端也用同一份）
+        function hostedInfoOf(key) {
+            if (!DISTRICT.hostedEnabled) return null;
+            return CheckinCore.hostedInfo({ categoriesData, chairConfig, eventChairs: appAuthData.eventChairs || {} }, key);
+        }
+        function currentHosted() { return hostedInfoOf(currentSubEventFeeKey()); }
+        function isHiddenJointEvent(key) {
+            const h = hostedInfoOf(key);
+            if (!h || h.kind !== 'joint' || currentRole === 'super_admin' || h.host === selectedClubName) return false;
+            const div = divisionsData.find(d => (d.clubs || []).some(c => c.name === h.host));
+            return !(div && div.clubs.some(c => c.name === selectedClubName));
+        }
         function getFlowerFee() { return getSubEventFee('feeFlower', 3000); }
         function getAnnivMealFee() { return getSubEventFee('feeAnnivMeal', 1000); }
         // 運動賽事與研習會的費用也依子活動分別儲存（高爾夫、保齡球各自一組金額）
@@ -3858,6 +3899,11 @@
             setInput('cfgEventDate', evDate.date || ''); setInput('cfgEventStart', evDate.start || ''); setInput('cfgEventEnd', evDate.end || '');
             const regDl = String((chairConfig.regDeadlines || {})[currentSubEventFeeKey()] || '');   // 'YYYY-MM-DDTHH:mm'（台灣時間）
             setInput('cfgRegDeadlineDate', regDl.slice(0, 10)); setInput('cfgRegDeadlineTime', regDl.slice(11, 16) === '23:59' ? '' : regDl.slice(11, 16));
+            // 由主辦社在「🎉 社慶／聯合例會」管理的活動：這裡只顯示、不能改，避免兩個地方互相覆蓋
+            const managed = currentHosted(), lockCfg = !!managed && !managed.legacy;
+            ['cfgEventName', 'cfgEventDate', 'cfgEventStart', 'cfgEventEnd', 'cfgRegDeadlineDate', 'cfgRegDeadlineTime', 'cfgFeeFlower', 'cfgFeeAnnivMeal'].forEach(id => { const el = document.getElementById(id); if (el) { el.disabled = lockCfg; el.title = lockCfg ? '請按上方「🎉 社慶／聯合例會」修改' : ''; } });
+            if (managed) document.body.setAttribute('data-hosted', managed.kind); else document.body.removeAttribute('data-hosted');
+            if (lockCfg && (managed.kind === 'joint' || getFlowerFee() <= 0)) document.body.setAttribute('data-noflower', '1'); else document.body.removeAttribute('data-noflower');
             const evRow = document.getElementById('cfgEventDateRow');   // 分攤金／配合款不是「活動」，不需要活動日期
             if (evRow) { const c = categoriesData.find(x => x.id === currentCatId); const sub = (c && c.subEvents && c.subEvents[currentSubEventIndex]) || ''; evRow.classList.toggle('hidden', !!(c && CheckinCore.isApportionEvent(c.name, sub))); }
             setInput('cfgFeeFlower', getFlowerFee());
@@ -4172,7 +4218,7 @@
             return document.body.getAttribute('data-mode') === 'sports';
         }
         function addPrizeSponsor() {
-            if (isEventLockedToday) { alert('🔒 報名已經截止，無法新增贊助獎。如需變更請洽活動主委。'); return; }
+            if (isEventLockedToday) { alert('🔒 ' + regLockReason + '，無法新增贊助獎。如需變更請洽活動主委。'); return; }
             currentFormPrizeSponsors.push({ memberId: '', role: '', nickname: '', name: '', type: 'cash', amount: '', giftName: '', meal: true });
             renderPrizeSponsorList();
             renderSelectedMembersTable();
@@ -4390,7 +4436,7 @@
 
         async function submitRegistrationInner() {
             if (isEventLockedToday) {
-                alert('🔒 報名已經截止，無法送出變更。如需變更請洽活動主委。');
+                alert('🔒 ' + regLockReason + '，無法送出變更。如需變更請洽活動主委。');
                 return;
             }
 
@@ -4398,7 +4444,7 @@
             // 才不會把其他社在這段時間剛送出的報名表蓋掉（表單勾選內容是另外存的，不受影響）
             await pullRemoteState(true);
             refreshRegLock();      // 主委可能剛改了截止時間，或剛好過了截止時間
-            if (isEventLockedToday) { alert('🔒 報名已經截止，無法送出變更。\n\n如需加報、變更或取消，請洽活動主委。'); return; }
+            if (isEventLockedToday) { alert('🔒 ' + regLockReason + '，無法送出變更。\n\n如需加報、變更或取消，請洽活動主委。'); return; }
 
             const cat = categoriesData.find(c => c.id === currentCatId);
             const subEventName = cat && cat.subEvents ? cat.subEvents[currentSubEventIndex] : null;
@@ -4499,7 +4545,7 @@
         // → 預覽（找到／找不到／略過）→ applyLineRelay() 把找到的社友勾進報名表。不會自動送出，執秘確認後自己按送出。
         let lineRelayParsed = null;
         function openLineRelayModal() {
-            if (isEventLockedToday) { alert('🔒 報名已經截止，無法增刪人員。如需變更請洽活動主委。'); return; }
+            if (isEventLockedToday) { alert('🔒 ' + regLockReason + '，無法增刪人員。如需變更請洽活動主委。'); return; }
             document.getElementById('lineRelayClubName').innerText = selectedClubName;
             document.getElementById('lineRelayResult').innerHTML = '';
             lineRelayParsed = null;
@@ -4639,7 +4685,7 @@
         }
         function applyLineRelay() {
             if (!lineRelayParsed || lineRelayParsed.matched.length === 0) return;
-            if (isEventLockedToday) { alert('🔒 報名已經截止，無法增刪人員。如需變更請洽活動主委。'); return; }
+            if (isEventLockedToday) { alert('🔒 ' + regLockReason + '，無法增刪人員。如需變更請洽活動主委。'); return; }
             const replace = !!(document.getElementById('lineRelayReplace') || {}).checked;
             if (replace) currentFormSelectedMembers = [];
             const sports = isCurrentEventSports();
@@ -5208,6 +5254,8 @@
         }
 
         function saveChairSettings() {
+            const managedEvent = currentHosted();
+            if (managedEvent && !managedEvent.legacy) { alert('這場活動的日期、費用與匯款資料由主辦社管理。\n\n請按上方「🎉 社慶／聯合例會」修改。'); return; }
             // Update Event Name
             const cat = categoriesData.find(c => c.id === currentCatId);
             if (cat && cat.subEvents && cat.subEvents.length > currentSubEventIndex) {
@@ -5274,16 +5322,20 @@
             const d = currentRegDeadline();
             const canOverride = currentRole === 'chair' || currentRole === 'super_admin';
             const was = isEventLockedToday;
-            isEventLockedToday = d.closed && !canOverride;
+            const hosted = currentHosted(), otherDivision = !!hosted && isHiddenJointEvent(hosted.key), notOpen = !!hosted && !hosted.open;
+            isEventLockedToday = (d.closed || notOpen || otherDivision) && !canOverride;
+            regLockReason = otherDivision ? '這是其他分區的聯合例會' : notOpen ? (hosted.cancelled ? '這場活動已經取消' : '主辦社尚未開放報名') : '報名已經截止';
             const badge = document.getElementById('eventStatusBadge');
             if (badge) {
-                badge.innerHTML = d.closed ? `🔒 報名已截止${d.text ? `<span class="block text-[10px] font-normal text-slate-500">${d.text}</span>` : ''}` : `🟢 開放報名中${d.text ? `<span class="block text-[10px] font-normal text-slate-500">截止 ${d.text}</span>` : ''}`;
-                badge.className = 'inline-flex flex-col items-center text-xs font-bold mt-0.5 ' + (d.closed ? 'text-amber-600' : 'text-emerald-600');
+                badge.innerHTML = notOpen ? `${hosted.cancelled ? '🚫 活動已取消' : '⏳ 尚未開放報名'}` : d.closed ? `🔒 報名已截止${d.text ? `<span class="block text-[10px] font-normal text-slate-500">${d.text}</span>` : ''}` : `🟢 開放報名中${d.text ? `<span class="block text-[10px] font-normal text-slate-500">截止 ${d.text}</span>` : ''}`;
+                badge.className = 'inline-flex flex-col items-center text-xs font-bold mt-0.5 ' + (d.closed || notOpen ? 'text-amber-600' : 'text-emerald-600');
             }
+            const openBadge = document.getElementById('countdownDisplay');
+            if (openBadge) openBadge.innerText = notOpen ? (hosted.cancelled ? '🚫 活動已取消' : '⏳ 尚未開放報名') : d.closed ? '🔒 報名已截止' : '⏱️ 報名開放中';
             const label = document.getElementById('regStatusLabel');
             if (label) {
-                label.innerText = isEventLockedToday ? '🔒 報名已截止（請洽活動主委）' : d.closed ? '已截止（主委／管理員仍可修改）' : d.text ? `編輯中（截止 ${d.text}）` : '編輯中';
-                label.className = d.closed ? 'font-bold text-amber-600' : 'font-bold text-emerald-600';
+                label.innerText = notOpen || otherDivision ? '🔒 ' + regLockReason : isEventLockedToday ? '🔒 報名已截止（請洽活動主委）' : d.closed ? '已截止（主委／管理員仍可修改）' : d.text ? `編輯中（截止 ${d.text}）` : '編輯中';
+                label.className = d.closed || notOpen || otherDivision ? 'font-bold text-amber-600' : 'font-bold text-emerald-600';
             }
             const btn = document.getElementById('submitRegBtn');
             if (btn && !registrationSubmitting) { btn.disabled = isEventLockedToday; btn.classList.toggle('opacity-50', isEventLockedToday); }
@@ -7310,6 +7362,8 @@
             const cat = categoriesData.find(c => c.id === catId);
             if (!cat) return;
 
+            const managedEvent = hostedInfoOf(`${catId}::${subEventName}`);
+            if (managedEvent && !managedEvent.legacy) { alert(`這場活動由 ${managedEvent.host} 管理。\n\n請在報名頁把社別切換到 ${managedEvent.host}，按「🎉 社慶／聯合例會」刪除或取消，行事曆才會一起更新。`); return; }
             if (cat.subEvents.length <= 1) {
                 alert(`⚠️ 主選單【${cat.name}】底下僅剩 1 個子活動，無法刪除！\n若不再需要此活動，請直接刪除整個主選單。`);
                 return;
@@ -7681,7 +7735,8 @@
             // 依附圖45指示：如果是運動賽事,因為不需要，就不用顯示
             const isSports = isCurrentEventSports();
             const showFee = isSports || isAnniversaryMode();
-            const shouldShow = (currentRole === 'chair' || currentRole === 'super_admin') && !isSports; // 最高管理員也要看得到繳費總表
+            const managed = currentHosted();      // 主辦社在「🎉 社慶／聯合例會」確認收款，不用這張全地區 80 社的繳費表
+            const shouldShow = (currentRole === 'super_admin' || (currentRole === 'chair' && !(managed && !managed.legacy))) && !isSports; // 最高管理員也要看得到繳費總表
             section.classList.toggle('hidden', !shouldShow);
             if (!shouldShow) return;
 
@@ -9274,6 +9329,12 @@
         let bankMailStatus = null;      // 來自 bank_mail_status 資料表
         let bankMailBoxOpen = false;
 
+        // 報名頁要顯示的匯款帳號：社慶／聯合例會＝主辦社的帳號（沒填＝null）；其他活動＝地區帳號
+        function getRemitAccount() {
+            const h = currentHosted();
+            if (!h) return getBankAccount();
+            return CheckinCore.hostedPayReady(h.pay) ? { bankName: h.pay.bankName, bankCode: '', branch: h.pay.branch || '', accountName: h.pay.accountName, accountNo: h.pay.accountNo, note: h.pay.note || '', host: h.host } : null;
+        }
         function getBankAccount() {
             if (!chairConfig.bankAccount) chairConfig.bankAccount = { bankName: '上海商業儲蓄銀行', bankCode: '011', branch: '', accountName: '', accountNo: '' };
             return chairConfig.bankAccount;
@@ -9364,6 +9425,7 @@
         // ---------- 自動比對 ----------
         // 某社在某活動（key＝大類id::子活動）的應繳金額；回傳 0＝無法確定，不自動核對
         function requiredAmountForKey(key, clubName) {
+            if (hostedInfoOf(key)) return 0;      // 社慶、聯合例會匯給主辦社，地區銀行的入帳不可自動配到這裡
             const idx = key.indexOf('::');
             if (idx < 0) return 0;
             const catId = key.slice(0, idx), sub = key.slice(idx + 2);
@@ -9606,6 +9668,8 @@
             renderEventIncomeBox();
             const box = document.getElementById('bankMailBox');
             if (!box) return;
+            const bankPanel = document.getElementById('bankMailPanel');      // 地區的匯款帳號與信箱：主辦社成為主委後也不能看到、改到
+            if (bankPanel) bankPanel.classList.toggle('hidden', !!currentHosted() && currentRole !== 'super_admin');
             const acct = getBankAccount();
             const st = bankMailStatus;
             const badge = document.getElementById('bankMailSummaryBadge');
@@ -9731,7 +9795,7 @@
             const list = document.getElementById('eventIncomeList');
             const badge = document.getElementById('eventIncomeBadge');
             if (!section || !list) return;
-            const canSee = (currentRole === 'chair' || currentRole === 'super_admin');
+            const canSee = currentRole === 'super_admin' || (currentRole === 'chair' && !currentHosted());
             section.classList.toggle('hidden', !canSee);
             if (!canSee) return;
             const key = getActivePaymentKey();
@@ -9773,14 +9837,15 @@
         function renderRemitInfoBox() {
             const box = document.getElementById('remitInfoBox');
             if (!box) return;
-            const acct = getBankAccount();
-            const show = isRemitApplicable() && !!acct.accountNo && !!selectedClubName;
+            const acct = getRemitAccount();
+            const show = isRemitApplicable() && !!acct && !!acct.accountNo && !!selectedClubName && acct.host !== selectedClubName;
             box.classList.toggle('hidden', !show);
             if (!show) return;
             const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
             set('remitBankName', `${acct.bankName}${acct.bankCode ? `（${acct.bankCode}）` : ''}${acct.branch ? ' ' + acct.branch : ''}`);
             set('remitAccountName', acct.accountName || '—');
             set('remitAccountNo', acct.accountNo);
+            set('remitHostedNote', acct.host ? `👉 請匯給主辦社「${acct.host}」。` + (acct.note ? `\n主辦社說明：${acct.note}` : '') : '');
             const required = getRequiredRemitAmount();
             set('remitRequiredAmount', required ? `NT$ ${required.toLocaleString()}` : '依主委公告');
             // 金額來自報名表的活動（運動賽事、社慶、PELS…）：表單與已送出的報名表不一致時要提醒，否則主委端看到的仍是舊金額
@@ -9810,7 +9875,7 @@
             if (line) {
                 if (rec && (rec.status === 'PAID_EMAIL' || rec.status === 'PAID_MANUAL')) {
                     line.className = 'text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-2';
-                    line.innerHTML = `✅ 已收到您的匯款：NT$ ${(Number(rec.amount) || 0).toLocaleString()}${rec.date ? `，入帳日 ${escapeHtmlText(rec.date)}` : ''}${rec.status === 'PAID_EMAIL' ? '（銀行入帳通知自動核對）' : '（主委人工核對）'}`;
+                    line.innerHTML = `✅ 已收到您的匯款：NT$ ${(Number(rec.amount) || 0).toLocaleString()}${rec.date ? `，入帳日 ${escapeHtmlText(rec.date)}` : ''}${rec.status === 'PAID_EMAIL' ? '（銀行入帳通知自動核對）' : acct.host ? '（主辦社確認收款）' : '（主委人工核對）'}`;
                     if (btn) btn.classList.add('hidden');
                 } else if (rec && rec.status === 'EXEMPT') {
                     line.className = 'text-[11px] font-bold text-purple-800 bg-purple-50 border border-purple-200 rounded p-2';
@@ -9823,7 +9888,8 @@
             }
         }
         function copyRemitAccount() {
-            const acct = getBankAccount();
+            const acct = getRemitAccount();
+            if (!acct) return;
             const text = `${acct.bankName}${acct.bankCode ? `(${acct.bankCode})` : ''}${acct.branch ? ' ' + acct.branch : ''}\n戶名：${acct.accountName}\n帳號：${acct.accountNo}`;
             navigator.clipboard.writeText(text).then(() => showToast('📋 已複製匯款帳號資訊')).catch(() => prompt('請複製匯款帳號：', text));
         }

@@ -117,6 +117,23 @@ function selfDeps(deps: Deps, onChange: () => void) {
   };
 }
 
+// 社慶、聯合例會（hosted.ts）：只讀需要的幾塊；寫入一律走資料庫函式 hosted_event_*
+function hostedDeps(deps: Deps) {
+  return {
+    state: async () => {
+      const [a, b] = await Promise.all([
+        deps.admin.from("app_storage").select("cats:value->categoriesData,divs:value->divisionsData,orders:value->registrationOrders,cfg:value->chairConfig,chairs:value->appAuthData->eventChairs").eq("key", MAIN_KEY).maybeSingle(),
+        deps.admin.from("app_storage").select("value").eq("key", PAYMENT_KEY).maybeSingle(),
+      ]);
+      if (a.error) fail("SERVER_ERROR", a.error.message);
+      if (b.error) fail("SERVER_ERROR", b.error.message);
+      const d = a.data || {};
+      return { categoriesData: d.cats || [], divisionsData: d.divs || [], registrationOrders: d.orders || {}, chairConfig: d.cfg || {}, eventChairs: d.chairs || {}, payments: (b.data && b.data.value) || {} };
+    },
+    liveSync: deps.liveSync,
+  };
+}
+
 async function loadState(deps: Deps, withMembers: boolean) {
   const cols = "cats:value->categoriesData,divs:value->divisionsData,orders:value->registrationOrders" +
     (withMembers ? ",members:value->clubMemberDatabase,auth:value->appAuthData" : "");
@@ -588,6 +605,7 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
           const catId = eventKey.split("::")[0];
           return [chairs[catId], chairs[eventKey]].some((a) => Array.isArray(a) && a.includes(club));
         },
+        hosted: hostedDeps(deps),
       });
     } catch (e) { if (e instanceof CalError) fail(e.code); throw e; }
   }

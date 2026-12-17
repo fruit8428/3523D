@@ -7,6 +7,8 @@
 //    沒設定這個 secret ＝ 後台功能關閉。
 //  - 三張資料表 anon 完全讀不到（見 supabase/sql/calendar.sql），所以私人行程只有這裡能讀。
 // =====================================================================
+import { canSeeHosted, divisionClubs, govRepliesOf, handleHosted, HOSTED_KINDS, HOSTED_NAME, isGovernorSide, syncHostedEvent, visibleHosted } from "./hosted.ts";
+import type { HostedDeps } from "./hosted.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
 
@@ -41,7 +43,8 @@ export function rolesOf(rows: Any[]): CalRoles {
 }
 
 // 能不能新增／修改／刪除這個行程（權限判斷集中在這裡）
-export function canWrite(layer: string, row: { club_name?: string; owner_key?: string }, me: CalMe, roles: CalRoles): boolean {
+export function canWrite(layer: string, row: { club_name?: string; owner_key?: string; event_kind?: string }, me: CalMe, roles: CalRoles): boolean {
+  if (row.event_kind) return false;      // 社慶、聯合例會一律在報名系統「社慶／聯合例會」修改（報名資料才會一致）
   if (layer === "district") return roles.district;
   if (layer === "club") return roles.clubs.includes(String(row.club_name || ""));
   if (layer === "private") return (row.club_name === me.club && row.owner_key === me.key) || isGovOf(roles, String(row.club_name || ""), String(row.owner_key || ""));
@@ -88,8 +91,9 @@ function dbFail(error: Any): never {
   return fail("SERVER_ERROR");
 }
 
-const toView = (r: Any, canEdit: boolean, joined: string | null = null) => ({
-  id: r.id, layer: r.layer, club: r.club_name || "", title: r.title,
+const toView = (r: Any, canEdit: boolean, joined: string | null = null, govView = false) => ({
+  id: r.id, layer: r.layer, kind: r.event_kind || "", view: r.event_kind && govView ? "district" : r.layer,      // view＝要放在哪個分頁：社慶／聯合例會對總監、總監秘書是「地區」，其他人是「社內」
+ club: r.club_name || "", title: r.title,
   start: r.start_at, end: r.end_at, allDay: !!r.all_day, typeId: r.event_type_id,
   location: r.location || "", address: r.address || "", dressCode: r.dress_code || "",
   contactPerson: r.contact_person || "", contactPhone: r.contact_phone || "", notes: r.notes || "",
@@ -353,7 +357,7 @@ export async function attendanceReport(admin: Any, club: string, periodsIn: Any,
 function isSelfReg(roster: { ok: boolean; isPels?: boolean }, reg: RegDeps | undefined): boolean {
   return !!(roster && roster.ok && !roster.isPels && reg && reg.self);
 }
-const SELF_ERR: Record<string, string> = { REG_PAID_LOCKED: "CAL_RSVP_PAID_LOCKED", REG_SECRETARY_ONLY: "CAL_REG_SECRETARY_ONLY", REG_SELF_NOT_READY: "CAL_REG_NOT_READY", REG_BUSY: "CAL_REG_BUSY", REG_CLOSED: "CAL_REG_CLOSED" };
+const SELF_ERR: Record<string, string> = { REG_PAID_LOCKED: "CAL_RSVP_PAID_LOCKED", REG_SECRETARY_ONLY: "CAL_REG_SECRETARY_ONLY", REG_SELF_NOT_READY: "CAL_REG_NOT_READY", REG_BUSY: "CAL_REG_BUSY", REG_CLOSED: "CAL_REG_CLOSED", REG_NOT_OPEN: "CAL_REG_NOT_OPEN" };
 const selfFail = (code: string): never => fail(SELF_ERR[code] || "CAL_REG_UNAVAILABLE");
 const partOf = (v: Any) => v === "只用餐" ? "只用餐" : v === "參賽" ? "參賽" : undefined;
 
@@ -392,7 +396,7 @@ async function rsvpStatus(admin: Any, ev: Any, me: CalMe, reg: RegDeps | undefin
     for (const it of items) parts[personKey(it)] = it.participation === "只用餐" ? "只用餐" : "參賽";
     // sports＝要選「參賽／只用餐」；locked＝該社已繳費且這個活動收人頭費，手機不能再增減（請洽執秘）
     out.self = { allowed: true, sports: !!info.sports, perHead: !!info.perHead, fees: info.sports ? { compete: info.fees.compete, mealOnly: info.fees.mealOnly } : info.anniv ? { meal: info.fees.meal } : null, locked: !!(info.perHead && info.paid), parts,
-      closed: !!info.closed, deadline: info.deadlineAt === null || info.deadlineAt === undefined ? null : new Date(info.deadlineAt).toISOString(), deadlineSource: info.deadlineSource || "" };      // closed＝報名已截止（主委設定的截止時間；沒設定時是活動當天 00:00）
+      notOpen: !!info.notOpen, closed: !!info.closed, deadline: info.deadlineAt === null || info.deadlineAt === undefined ? null : new Date(info.deadlineAt).toISOString(), deadlineSource: info.deadlineSource || "" };      // closed＝報名已截止（主委設定的截止時間；沒設定時是活動當天 00:00）
   } else if (roster.ok) out.self = { allowed: false, reason: roster.isPels ? "pels" : "" };      // PELS：要選出席方式並填旅平險個資，只能由執秘報名
   // listed＝已經在名單上、但不是我帶的（例如執秘代為登記）：前端顯示「已登記」，不能再勾
   const listedKeys = new Set<string>((data || []).filter((r: Any) => r.guest_of !== me.key).map((r: Any) => r.person_key));
@@ -440,6 +444,7 @@ async function joinedMap(admin: Any, rows: Any[], me: CalMe, reg: RegDeps | unde
   const { data, error } = await admin.from("calendar_rsvp").select("event_id").eq("club_name", me.club).eq("person_key", me.key).in("event_id", shared.map((r: Any) => r.id));
   if (error) dbFail(error);
   for (const x of data || []) out.set(x.event_id, "interested");
+  const hostedIds = shared.filter((r: Any) => r.event_kind).map((r: Any) => String(r.id));
   if (reg) {
     const formal = new Map<string, boolean>(), selfKeys = new Set<string>();
     for (const key of new Set<string>(shared.map((r: Any) => String(r.registration_key || "")).filter(Boolean))) {
@@ -453,7 +458,16 @@ async function joinedMap(admin: Any, rows: Any[], me: CalMe, reg: RegDeps | unde
       else if (k && selfKeys.has(k)) out.delete(r.id);          // 直接進報名表的活動：不在報名表就不算參加（舊的「表示參加」紀錄不看）
     }
   }
+  // 總監回覆「參加」的社慶／聯合例會：也出現在總監的「私人」頁與每日推播
+  for (const [id, reply] of await govRepliesOf(admin, me.club, me.key, hostedIds)) if (reply === "yes") out.set(id, "registered");
   return out;
+}
+
+// 要替哪位總監回覆社慶／聯合例會：代管中＝那位總監；總監本人＝自己；總監秘書＝他的總監；其他人沒有
+function replyTarget(me: CalMe, roles: CalRoles, gov: CalGov | null): CalGov | null {
+  if (gov) return gov;
+  if (roles.governor) return { club: me.club, key: me.key, name: me.name, nickname: me.nickname || "" };
+  return (roles.secretary ? roles.govs || [] : [])[0] || null;
 }
 
 export async function handleMember(action: string, body: Any, admin: Any, me: CalMe | null, reg?: RegDeps): Promise<Any> {
@@ -496,18 +510,23 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
     const who = gov ? { club: gov.club, key: gov.key } : { club: me.club, key: me.key };
     // 地區＋本社＋自己的私人，各查一次再合併（不用 or 字串，避免社名裡的符號弄壞查詢）
     const base = () => admin.from("calendar_events").select("*").gte("end_at", fromIso).lte("start_at", toIso).order("start_at").limit(1000);
-    const [d, c, p] = await Promise.all([
+    const govView = !!gov || roles.governor || !!roles.secretary;      // 總監、總監秘書：看得到所有社的社慶與聯合例會（放在「地區」）
+    const [d, c, p, h] = await Promise.all([
       base().eq("layer", "district"),
       base().eq("layer", "club").eq("club_name", who.club),
       base().eq("layer", "private").eq("club_name", who.club).eq("owner_key", who.key),
+      visibleHosted(admin, base, who.club, govView),
     ]);
     for (const r of [d, c, p]) if (r.error) dbFail(r.error);
-    const rows = [...(d.data || []), ...(c.data || []), ...(p.data || [])]
+    const replyWho = replyTarget(me, roles, gov), hostedIds = [...(c.data || []), ...h].filter((r: Any) => r.event_kind).map((r: Any) => String(r.id));
+    const replies = replyWho ? await govRepliesOf(admin, replyWho.club, replyWho.key, hostedIds) : new Map<string, string>();
+    const gr = (r: Any) => r.event_kind && replyWho ? { govReply: replies.get(String(r.id)) || "" } : {};
+    const rows = [...(d.data || []), ...(c.data || []), ...h, ...(p.data || [])]
       .sort((a: Any, b: Any) => String(a.start_at).localeCompare(String(b.start_at)));
     if (gov) {
       // 總監參加了哪些活動（我要參加／正式報名）：秘書在「總監私人」頁才看得到同步進來的地區、社內活動
       const gj = await joinedMap(admin, rows, { club: gov.club, key: gov.key, name: gov.name, nickname: gov.nickname }, reg);
-      return { ok: true, forGov: gov, events: rows.map((r: Any) => ({ ...toView(r, r.layer === "private", gj.get(r.id) || null), withGov: r.layer === "private" && r.created_by === syncMark(me) })) };
+      return { ok: true, forGov: gov, events: rows.map((r: Any) => ({ ...toView(r, r.layer === "private", gj.get(r.id) || null, true), ...gr(r), withGov: r.layer === "private" && r.created_by === syncMark(me) })) };
     }
     // 總監秘書：我勾了「同時加入總監行事曆」的行程（存在總監名下）也列在我自己的行事曆
     const shared = new Set<string>();
@@ -518,7 +537,7 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
     }
     if (shared.size) rows.sort((a: Any, b: Any) => String(a.start_at).localeCompare(String(b.start_at)));
     const joined = await joinedMap(admin, rows, me, reg);
-    return { ok: true, events: rows.map((r: Any) => ({ ...toView(r, canWrite(r.layer, r, me, roles), joined.get(r.id) || null), withGov: shared.has(r.id) })) };
+    return { ok: true, events: rows.map((r: Any) => ({ ...toView(r, canWrite(r.layer, r, me, roles), joined.get(r.id) || null, govView), ...gr(r), withGov: shared.has(r.id) })) };
   }
 
   if (action === "cal_save") {
@@ -565,6 +584,24 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
     return { ok: true, event: toView(data, true) };
   }
 
+  // ---------- 總監對社慶、聯合例會的回覆：參加／不參加／改回待回覆 ----------
+  // 不進所屬社的報名表，也不算費用（使用者 2026-12-17 決定）。總監本人與總監秘書都可以點。
+  if (action === "cal_gov_reply") {
+    const g = replyTarget(me, roles, govTarget(body, roles));
+    if (!g) fail("CAL_FORBIDDEN");
+    const { data: ev, error } = await admin.from("calendar_events").select("*").eq("id", String(body.id || "")).maybeSingle();
+    if (error) dbFail(error);
+    if (!ev || !HOSTED_KINDS.includes(ev.event_kind)) fail("CAL_NOT_FOUND");
+    const reply = String(body.reply || "");
+    if (!["yes", "no", ""].includes(reply)) fail("BAD_REQUEST");
+    if (reply === "yes" && ev.status === "cancelled") fail("CAL_EVENT_CANCELLED");
+    const { error: e1 } = reply
+      ? await admin.from("calendar_gov_replies").upsert({ event_id: ev.id, club_name: g!.club, person_key: g!.key, full_name: g!.name, nickname: g!.nickname || "", reply, replied_by: g!.key === me.key ? me.name : secProxy(me), updated_at: new Date().toISOString() }, { onConflict: "event_id,club_name,person_key" })
+      : await admin.from("calendar_gov_replies").delete().eq("event_id", ev.id).eq("club_name", g!.club).eq("person_key", g!.key);
+    if (e1) dbFail(e1);
+    return { ok: true, govReply: reply };
+  }
+
   // ---------- 總監秘書在「總監的行事曆」裡，直接幫總監登記／取消參加地區、社內活動 ----------
   if (action === "cal_gov_rsvp") {
     const gov = govTarget(body, roles);
@@ -572,6 +609,7 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
     const g = gov as CalGov;
     const { data: ev, error } = await admin.from("calendar_events").select("*").eq("id", String(body.id || "")).maybeSingle();
     if (error) dbFail(error);
+    if (ev && ev.event_kind) fail("CAL_GOV_USE_REPLY");      // 社慶、聯合例會用「參加／不參加」回覆，不進報名表
     if (!ev || ev.layer === "private" || (ev.layer === "club" && ev.club_name !== g.club)) fail("CAL_NOT_FOUND");
     if (!ev.rsvp_enabled && !ev.registration_key) fail("CAL_REG_UNAVAILABLE");
     const gme = { club: g.club, key: g.key, name: g.name, nickname: g.nickname };
@@ -606,8 +644,17 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
   if (action === "cal_rsvp_status" || action === "cal_rsvp_set") {
     const { data: ev, error } = await admin.from("calendar_events").select("*").eq("id", String(body.id || "")).maybeSingle();
     if (error) dbFail(error);
-    // 只有「看得到的」行程才查得到：地區行程，或本社的社內行程（私人行程沒有報名）
-    if (!ev || ev.layer === "private" || (ev.layer === "club" && ev.club_name !== me.club)) fail("CAL_NOT_FOUND");
+    // 只有「看得到的」行程才查得到：地區行程、本社的社內行程，以及同分區的社慶／聯合例會（私人行程沒有報名）
+    const govSide = roles.governor || !!roles.secretary;
+    if (!ev || ev.layer === "private" || (ev.layer === "club" && ev.club_name !== me.club && !(await canSeeHosted(admin, ev, me.club, govSide)))) fail("CAL_NOT_FOUND");
+    if (ev.event_kind) {
+      // 總監用「參加／不參加」回覆，不進報名表；總監秘書看得到所有社的活動，但只有同分區的才能替自己報名
+      const why = roles.governor ? "governor" : ev.club_name !== me.club && !(await divisionClubs(admin, me.club)).includes(ev.club_name) ? "division" : "";
+      const hosted = async (st: Any) => why ? { ...st, self: { allowed: false, reason: why }, gov: null } : { ...st, gov: null };
+      if (action === "cal_rsvp_status") return await hosted({ ok: true, ...(await rsvpStatus(admin, ev, me, reg, body.poll !== true)) });
+      if (why) fail(why === "governor" ? "CAL_GOV_USE_REPLY" : "CAL_REG_UNAVAILABLE");
+      body = { ...body, withGov: undefined };
+    }
     if (action === "cal_rsvp_status") {
       // 自動更新（poll）時不需要家人名單，省掉讀取整包社友庫
       return { ok: true, ...(await rsvpStatus(admin, ev, me, reg, body.poll !== true)), gov: await govSyncState(admin, ev, me, roles, reg) };
@@ -644,8 +691,9 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
       if (!r.ok) selfFail(r.code);
       if (body.join === true && !((r.after && r.after.items) || []).some((x: Any) => personKey(x) === me.key)) fail("CAL_REG_NOT_MEMBER");     // 綁定的名字已不在社友庫
       await admin.from("calendar_rsvp").delete().eq("event_id", ev.id).eq("club_name", me.club).in("person_key", touched);      // 舊的「表示參加」紀錄一併清掉
-      return { ok: true, ...(await rsvpStatus(admin, ev, me, reg, true)), gov: await govSyncState(admin, ev, me, roles, reg) };
+      return { ok: true, ...(await rsvpStatus(admin, ev, me, reg, true)), gov: ev.event_kind ? null : await govSyncState(admin, ev, me, roles, reg) };
     }
+    if (ev.event_kind) fail("CAL_REG_UNAVAILABLE");      // 社慶、聯合例會一定要有對應的報名表
     if (sro.ok && sro.isPels && body.join === true) fail("CAL_REG_SECRETARY_ONLY");
     const st0: Any = await rsvpStatus(admin, ev, me, reg, true);
     if (!st0.linked) fail("CAL_REG_UNAVAILABLE");
@@ -781,7 +829,7 @@ export function buildIcs(events: Any[], types: Record<string, string>, calName: 
   for (const e of events) {
     const desc: string[] = [];
     const t = e.event_type_id != null ? types[String(e.event_type_id)] : "";
-    desc.push(`【${layerName[e.layer] || ""}${t ? "・" + t : ""}】`);
+    desc.push(`【${HOSTED_NAME[e.event_kind] || layerName[e.layer] || ""}${t ? "・" + t : ""}】`);
     if (e.dress_code) desc.push(`服裝：${e.dress_code}`);
     if (e.contact_person || e.contact_phone) desc.push(`聯絡：${[e.contact_person, e.contact_phone].filter(Boolean).join(" ")}`);
     if (e.address) desc.push(`地址：${e.address}`);
@@ -811,15 +859,16 @@ export async function icsFeed(admin: Any, token: string): Promise<string | null>
   if (!row || !row.enabled) return null;
   const from = new Date(Date.now() - 30 * 86400e3).toISOString(), to = new Date(Date.now() + 365 * 86400e3).toISOString();
   const base = () => admin.from("calendar_events").select("*").gte("end_at", from).lte("start_at", to).order("start_at").limit(2000);
-  const [d, c, p] = await Promise.all([
+  const [d, c, p, h] = await Promise.all([
     base().eq("layer", "district"),
     base().eq("layer", "club").eq("club_name", row.club_name),
     base().eq("layer", "private").eq("club_name", row.club_name).eq("owner_key", row.person_key),
+    isGovernorSide(admin, row.club_name, row.person_key).then((gov) => visibleHosted(admin, base, row.club_name, gov)),
   ]);
   for (const r of [d, c, p]) if (r.error) dbFail(r.error);
   const types: Record<string, string> = {};
   for (const t of await loadTypes(admin)) types[String(t.id)] = t.name;
-  return buildIcs([...(d.data || []), ...(c.data || []), ...(p.data || [])], types, "扶輪行事曆");
+  return buildIcs([...(d.data || []), ...(c.data || []), ...h, ...(p.data || [])], types, "扶輪行事曆");
 }
 
 // ---------- 報名系統裡的「行事曆管理」（電腦版，不需 LINE） ----------
@@ -833,6 +882,7 @@ export interface DeskCtx {
   roster?: RegDeps["roster"];                                        // 報名活動資料（確認這個活動存在、取得名稱）
   isChair?: (club: string, eventKey: string) => Promise<boolean>;     // 這一社是不是該活動的主委
   members?: (club: string) => Promise<Any[]>;                         // 該社的社友庫（記錄實際出席時用來確認名單）
+  hosted?: HostedDeps;                                                // 社慶、聯合例會（hosted.ts）要讀的報名主資料
 }
 // 由「主委活動設定」自動建立的行程，用這個標記辨識（只有這種行程會被自動更新／移除，手動建立的不會被動到）
 export const AUTO_SYNC_MARK = "主委活動設定（自動連動）";
@@ -850,6 +900,12 @@ export async function handleDesk(action: string, body: Any, ctx: DeskCtx): Promi
   }
   const can = (layer: string, rowClub: string) => layer === "district" ? isAdmin : layer === "club" ? (isAdmin || (!!club && rowClub === club)) : false;
   const by = isAdmin ? "報名系統（後台）" : `報名系統（${club}）`;
+
+  // ---------- 社慶、分區聯合例會：主辦社執秘自己建立、開放報名、確認收款（hosted.ts） ----------
+  if (action.startsWith("cal_desk_hosted_")) {
+    if (!ctx.hosted) fail("BAD_REQUEST");
+    return await handleHosted(action, body, { admin, fail, club: isAdmin ? String(body.targetClub || "") : club, by, deps: ctx.hosted! });
+  }
 
   if (action === "cal_desk_list") {
     const layer = String(body.layer || "");
@@ -1093,6 +1149,17 @@ export async function handleDesk(action: string, body: Any, ctx: DeskCtx): Promi
     if (!isAdmin && !(ctx.isChair && await ctx.isChair(club, key))) fail("CAL_FORBIDDEN");
     const roster = ctx.roster ? await ctx.roster(key) : { ok: false, title: "", persons: [] };
     if (!roster.ok) fail("CAL_REG_UNAVAILABLE");              // 活動不存在，或是不需要報名的分攤金／配合款
+    // 社慶、聯合例會：不放進「地區」（全地區社友都看得到），改放在主辦社名下，由 hosted.ts 的規則決定誰看得到
+    const hst = ctx.hosted ? await ctx.hosted.state() : null, h = hst ? (globalThis as Any).CheckinCore.hostedInfo(hst, key) : null;
+    if (h) {
+      if (!h.host) fail("HOSTED_NO_HOST");
+      const hd = String(body.date || "").trim(), hs = String(body.startTime || "").trim(), he = String(body.endTime || "").trim();
+      if (!hd) return { ok: true, removed: false };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(hd) || !Number.isFinite(Date.parse(hd + "T00:00:00Z")) || (hs && !/^\d{2}:\d{2}$/.test(hs)) || (he && !/^\d{2}:\d{2}$/.test(he))) fail("CAL_BAD_TIME");
+      if (hs && he && he < hs) fail("CAL_END_BEFORE_START");
+      try { return { ok: true, hosted: true, ...(await syncHostedEvent(admin, { key, title: h.subName, host: h.host, kind: h.kind, cancelled: h.cancelled, date: hd, start: hs, end: hs ? he : "", by })) }; }
+      catch (e) { dbFail(e); }
+    }
     const { data: found, error } = await admin.from("calendar_events").select("*").eq("layer", "district").eq("registration_key", key).order("created_at");
     if (error) dbFail(error);
     const ex = (found || [])[0] || null;
@@ -1132,6 +1199,7 @@ export async function handleDesk(action: string, body: Any, ctx: DeskCtx): Promi
       if (error) dbFail(error);
       if (!old) fail("CAL_NOT_FOUND");
       if (!can(old.layer, old.club_name)) fail("CAL_FORBIDDEN");
+      if (old.event_kind) fail("CAL_HOSTED_LOCKED");
       const { data, error: e2 } = await admin.from("calendar_events").update({ ...fields, updated_by: by, updated_at: new Date().toISOString() }).eq("id", old.id).select().single();
       if (e2) dbFail(e2);
       return { ok: true, event: toView(data, true) };
@@ -1199,6 +1267,7 @@ export async function handleDesk(action: string, body: Any, ctx: DeskCtx): Promi
     if (error) dbFail(error);
     if (!old) fail("CAL_NOT_FOUND");
     if (!can(old.layer, old.club_name)) fail("CAL_FORBIDDEN");    // 私人行程在 can() 裡一律 false
+    if (old.event_kind) fail("CAL_HOSTED_LOCKED");                 // 社慶、聯合例會在「社慶／聯合例會」修改、取消、刪除
     if (action === "cal_desk_delete") {
       const { error: e2 } = await admin.from("calendar_events").delete().eq("id", old.id);
       if (e2) dbFail(e2);
@@ -1245,7 +1314,7 @@ export function digestTimeText(e: Any, day: string): string {
 function eventBox(e: Any, day: string, base: string, first: boolean): Any {
   const uri = `${base}&ev=${encodeURIComponent(String(e.id))}&d=${day}`;
   const lines: Any[] = [
-    { type: "text", text: `【${LAYER_NAME[e.layer] || ""}】${digestTimeText(e, day)}`, size: "sm", weight: "bold", color: LAYER_COLOR[e.layer] || "#334155", wrap: true },
+    { type: "text", text: `【${HOSTED_NAME[e.event_kind] || LAYER_NAME[e.layer] || ""}】${digestTimeText(e, day)}`, size: "sm", weight: "bold", color: LAYER_COLOR[e.layer] || "#334155", wrap: true },
     { type: "text", text: String(e.title || "（未命名）"), weight: "bold", size: "md", wrap: true, color: "#0F172A", margin: "xs" },
   ];
   if (e.layer === "club" && e.club_name) lines.push({ type: "text", text: e.club_name, size: "xs", color: "#94A3B8", wrap: true });
@@ -1257,13 +1326,14 @@ function eventBox(e: Any, day: string, base: string, first: boolean): Any {
 // 某位社友的「所有行程」（地區＋所屬社＋本人私人；已取消不列），全天在前、其餘依開始時間
 export async function eventsOfPerson(admin: Any, club: string, key: string, from: number, to: number): Promise<Any[]> {
   const base = () => admin.from("calendar_events").select("*").gte("end_at", new Date(from).toISOString()).lte("start_at", new Date(to).toISOString()).neq("status", "cancelled").order("start_at").limit(200);
-  const [d, c, p] = await Promise.all([
+  const [d, c, p, h] = await Promise.all([
     base().eq("layer", "district"),
     base().eq("layer", "club").eq("club_name", club),
     base().eq("layer", "private").eq("club_name", club).eq("owner_key", key),
+    isGovernorSide(admin, club, key).then((gov) => visibleHosted(admin, base, club, gov)),
   ]);
   for (const r of [d, c, p]) if (r.error) dbFail(r.error);
-  return [...(d.data || []), ...(c.data || []), ...(p.data || [])].filter((e: Any) => e.status !== "cancelled")
+  return [...(d.data || []), ...(c.data || []), ...h, ...(p.data || [])].filter((e: Any) => e.status !== "cancelled")
     .sort((a: Any, b: Any) => Number(!!b.all_day) - Number(!!a.all_day) || Date.parse(a.start_at) - Date.parse(b.start_at));
 }
 // 一位總監明天的卡片（Flex Message）。events 已依開始時間排序
@@ -1399,8 +1469,9 @@ export async function clubReminder(admin: Any, o: ClubRemindOpts): Promise<Any> 
     out.clubs.push(item);
     const cq = await base().eq("layer", "club").eq("club_name", club);
     if (cq.error) dbFail(cq.error);
+    const hosted = await visibleHosted(admin, base, club, false);      // 同分區別社的社慶、聯合例會（有報名的人才會提醒）
     // 只提醒「明天開始」的活動（多天活動只在開始的前一天提醒），全天在前、其餘依開始時間
-    const events: Any[] = [...(dq.data || []), ...(cq.data || [])].filter((e: Any) => e.status !== "cancelled" && tpYmd(Date.parse(e.start_at)) === day)
+    const events: Any[] = [...(dq.data || []), ...(cq.data || []), ...hosted].filter((e: Any) => e.status !== "cancelled" && tpYmd(Date.parse(e.start_at)) === day)
       .sort((a: Any, b: Any) => Number(!!b.all_day) - Number(!!a.all_day) || Date.parse(a.start_at) - Date.parse(b.start_at));
     item.events = events.map((e: Any) => ({ id: e.id, layer: e.layer, title: e.title, time: digestTimeText(e, day) }));
     if (!events.length) continue;

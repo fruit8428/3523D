@@ -15,6 +15,7 @@
   "lineOfficialId": "@007eapij",
   "linePushEnabled": true,
   "calendarEnabled": true,
+  "hostedEnabled": true,
   "grantsEnabled": true,
   "photoEnabled": true,
   "bulletinEnabled": true,

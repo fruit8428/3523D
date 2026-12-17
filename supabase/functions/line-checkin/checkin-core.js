@@ -366,6 +366,21 @@
         return `${t.getUTCMonth() + 1}/${t.getUTCDate()}（${'日一二三四五六'[t.getUTCDay()]}）${p2(t.getUTCHours())}:${p2(t.getUTCMinutes())}`;
     }
 
+    // ---------- 社慶、分區聯合例會（2026-12-17，規格 社慶與圖文選單.md） ----------
+    // 這兩種活動都是「社慶」大類底下的子活動，由主辦社執秘自己建立。設定存在 chairConfig.hostedEvents['大類id::子活動名稱']
+    //   ＝{ kind:'anniv'|'joint', host:主辦社, open:是否開放報名, status:'confirmed'|'cancelled', pay:{bankName,branch,accountName,accountNo,note} }
+    // 不是這兩種活動回 null。沒有設定（舊的社慶）＝照舊開放報名；主辦社取主委社（eventChairs，有給才看得到）。
+    function hostedInfo(state, eventKey) {
+        const st = state || {}, { catId, subName } = parseEventKey(eventKey);
+        const cat = (st.categoriesData || []).find(c => c.id === catId);
+        if (!cat || !subName || !hasWord(cat.name, ['社慶'])) return null;
+        const e = ((st.chairConfig || {}).hostedEvents || {})[eventKey] || null;
+        const chairs = (st.eventChairs || {})[eventKey];
+        const cancelled = !!e && e.status === 'cancelled';
+        return { key: eventKey, subName, kind: e && e.kind === 'joint' ? 'joint' : 'anniv', host: (e && e.host) || (Array.isArray(chairs) && chairs[0]) || '', legacy: !e, cancelled, open: e ? e.open === true && !cancelled : true, pay: (e && e.pay) || null };
+    }
+    const hostedPayReady = p => !!(p && String(p.bankName || '').trim() && String(p.accountName || '').trim() && String(p.accountNo || '').trim());
+
     function selfRegInfo(state, payments, eventKey, club, nowMs) {
         const st = state || {};
         const { catId, subName } = parseEventKey(eventKey);
@@ -378,10 +393,12 @@
         out.anniv = hasWord(cat.name, ['社慶']) || hasWord(subName, ['社慶']);
         out.sports = !out.anniv && isSportsLikeEvent(cat, subName);       // 要選「參賽／只用餐」
         out.perHead = out.sports || out.anniv;                              // 這個活動收人頭費（人數一變，該社應繳金額就變）
-        out.seminar = !cat.allowSponsors;                                   // 研討會／年會：每社固定金額
+        const hosted = hostedInfo(st, eventKey);
+        out.notOpen = !!hosted && !hosted.open;                             // 主辦社還沒開放報名（或活動已取消）
+        out.seminar = !cat.allowSponsors && !out.anniv;                     // 研討會／年會：每社固定金額
         out.fees = {
             compete: subEventFeeOf(st.chairConfig, eventKey, 'feeCompete', 1200), mealOnly: subEventFeeOf(st.chairConfig, eventKey, 'feeMealOnly', 1000),
-            meal: subEventFeeOf(st.chairConfig, eventKey, 'feeAnnivMeal', 1000), club: configuredClubFee(st.chairConfig, eventKey)
+            meal: hosted && !hosted.legacy ? (Number((((st.chairConfig || {}).subEventFees || {})[eventKey] || {}).feeAnnivMeal) || 0) : subEventFeeOf(st.chairConfig, eventKey, 'feeAnnivMeal', 1000), club: configuredClubFee(st.chairConfig, eventKey)
         };
         out.order = (((st.registrationOrders || {})[subName]) || []).find(o => o && o.clubName === club) || null;
         out.paid = isPaidStatus(((((payments || {})[eventKey]) || {})[club] || {}).status);
@@ -401,6 +418,7 @@
      */
     function selfRegApply(info, members, club, change, nowStr) {
         if (!info || !info.ok) return { ok: false, code: info && info.reason === 'pels' ? 'REG_SECRETARY_ONLY' : 'REG_UNAVAILABLE' };
+        if (info.notOpen) return { ok: false, code: 'REG_NOT_OPEN' };
         if (info.closed) return { ok: false, code: 'REG_CLOSED' };
         const list = Array.isArray(members) ? members : [];
         const before = info.order ? JSON.parse(JSON.stringify(info.order)) : null;
@@ -503,7 +521,7 @@
     root.CheckinCore = {
         DUES_LIMITS, duesNormalize, duesCompute, duesMoney, duesPlainText,
         regDeadlineOf, regClosed, regDeadlineText,
-        subEventFeeOf, isSportsLikeEvent, selfRegInfo, selfRegItemFee, selfRegApply,
+        subEventFeeOf, isSportsLikeEvent, hostedInfo, hostedPayReady, selfRegInfo, selfRegItemFee, selfRegApply,
         isPaidStatus, isDistrictOfficeDivision, paymentDivisions, divisionPayRows, isPaymentTrackingCat, configuredClubFee, listStatEvents, eventStats,
         norm, personKey, makeEventKey, parseEventKey, isApportionEvent, isPelsEvent, PELS_SHORT,
         buildClubIndex, prizeMealGuests, buildRoster, mergeCheckins, computeStats, matchEntry,

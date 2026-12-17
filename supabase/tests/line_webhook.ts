@@ -7,7 +7,7 @@ function fake(tables: Record<string, any[]>) {
   return { from(t: string) {
     tables[t] ||= []; const f: any[] = []; let one = "";
     const b: any = {
-      select() { return b; }, eq(k: string, v: any) { f.push((r: any) => r[k] === v); return b; }, neq(k: string, v: any) { f.push((r: any) => r[k] !== v); return b; },
+      select() { return b; }, in(k: string, vs: any[]) { f.push((r: any) => vs.includes(r[k])); return b; }, eq(k: string, v: any) { f.push((r: any) => r[k] === v); return b; }, neq(k: string, v: any) { f.push((r: any) => r[k] !== v); return b; },
       gte(k: string, v: any) { f.push((r: any) => r[k] >= v); return b; }, lte(k: string, v: any) { f.push((r: any) => r[k] <= v); return b; },
       order() { return b; }, limit() { return b; }, maybeSingle() { one = "maybe"; return b; },
       then(res: any) { const d = tables[t].filter((r: any) => f.every((x) => x(r))); res({ data: one ? d[0] || null : d, error: null }); },
