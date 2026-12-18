@@ -15,6 +15,7 @@ import { photoJobDone, photoJobs, photoMine } from "./photos.ts";
 import { handleGrants } from "./grants.ts";
 import { bulletinAdmin, bulletinDesk, bulletinGuest, bulletinMember } from "./bulletin.ts";
 import { mcAdmin, mcDesk, mcPublic } from "./mc-script.ts";
+import { parseRegisterText, registerPostback, registerReply } from "./chat-register.ts";
 import { agendaReply, backupReminder, CalError, governorDigest, clubReminder, parseAgendaKeyword, handleAdmin as calAdmin, handleDesk as calDesk, handleMember as calMember } from "./calendar.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -298,20 +299,59 @@ export async function verifyLineSignature(secret: string, raw: string, sig: stri
   return diff === 0;
 }
 
+// 行事曆的社友動作需要的報名資料（名單、家人、社友庫、統計、手機報名寫入）。LINE 頁面與聊天室報名共用。
+function calReg(deps: Deps) {
+  let cachedFull: Any = null;
+  let cached: Any = null;      // 同一次請求內只讀一次報名資料（月曆一次可能有很多個對應活動）
+  return {
+    roster: async (eventKey: string) => {
+      if (!cached) cached = await loadState(deps, false);
+      const roster = Core.buildRoster(cached, eventKey);
+      return { ok: !!roster.ok, title: roster.title || "", persons: roster.persons || [], isPels: !!roster.isPels };
+    },
+    // 家人＝社友庫裡互為寶(尊)眷的人（與 LINE 報到的同行家人同一套規則，見 familyKeys）
+    family: async (club: string, key: string, name: string) => {
+      if (!cachedFull) cachedFull = await loadState(deps, true);
+      const list: Any[] = Array.isArray(cachedFull.members[club]) ? cachedFull.members[club] : [];
+      const keys = familyKeys(list, key, name);
+      return list.filter((m) => m && m.name && keys.includes(personKey(m))).map((m) => ({ key: personKey(m), name: m.name, nickname: m.nickname || "", role: m.role || "" }));
+    },
+    members: async (club: string) => {
+      if (!cachedFull) cachedFull = await loadState(deps, true);
+      return Array.isArray(cachedFull.members[club]) ? cachedFull.members[club] : [];
+    },
+    stats: statDeps(deps),
+    self: selfDeps(deps, () => { cached = null; cachedFull = null; }),       // 寫入後，這次請求稍後再讀名單要讀新的
+  };
+}
+
 // LINE 官方帳號的 Webhook（簽章已在 index.ts 驗證過）：聊天室傳「行事曆／今天／明天／本週」→ 回覆本人的行程卡片。
 // 其他訊息與事件一律不處理（交給官方帳號原本的自動回應）。一個事件失敗不影響其他事件；回傳處理結果（給測試與紀錄用）。
 export async function handleWebhook(events: Any[], deps: Deps): Promise<{ replied: number; skipped: number }> {
   let replied = 0, skipped = 0;
   for (const ev of Array.isArray(events) ? events : []) {
     try {
-      if (!ev || ev.type !== "message" || !ev.message || ev.message.type !== "text" || !ev.replyToken) { skipped++; continue; }
-      const range = parseAgendaKeyword(ev.message.text);
-      if (!range) { skipped++; continue; }
+      const isText = !!ev && ev.type === "message" && ev.message && ev.message.type === "text";
+      const isPost = !!ev && ev.type === "postback" && ev.postback && /^reg:/.test(String(ev.postback.data || ""));
+      if ((!isText && !isPost) || !ev.replyToken) { skipped++; continue; }
+      const range = isText ? parseAgendaKeyword(ev.message.text) : null;
+      const want = isText && !range ? parseRegisterText(ev.message.text) : null;      // 「幫我報名○○」
+      if (!range && !want && !isPost) { skipped++; continue; }
       if (!deps.reply || !deps.liffId) { console.error("聊天室回覆未設定（缺 token 或 LINE_LIFF_ID）"); skipped++; continue; }
       const uid = ev.source && ev.source.type === "user" ? String(ev.source.userId || "") : "";
       if (!uid) { skipped++; continue; }                     // 群組、多人聊天室不回（不知道是誰）
       const b = await getBinding(deps, uid);
-      const messages = await agendaReply(deps.admin, b ? { club: b.club, key: b.key, name: b.name, nickname: b.nickname } : null, range, deps.liffId);
+      const me = b ? { club: b.club, key: b.key, name: b.name, nickname: b.nickname } : null;
+      let messages: Any[] | null;
+      if (range) messages = await agendaReply(deps.admin, me, range, deps.liffId);
+      else {
+        // 以這位社友的身分走「手機報名」同一條路，規則（截止、未開放、已繳費…）完全相同
+        const reg = calReg(deps);
+        const call = (action: string, body: Any) => calMember(action, body, deps.admin, me, reg);
+        messages = isPost ? await registerPostback({ admin: deps.admin, me, data: String(ev.postback.data), liffId: deps.liffId, call })
+          : await registerReply({ admin: deps.admin, me, query: want!.query, companion: want!.companion, liffId: deps.liffId, call });
+      }
+      if (!messages) { skipped++; continue; }
       await deps.reply(String(ev.replyToken), messages);
       replied++;
     } catch (e) { console.error("聊天室回覆失敗", (e && (e as Any).message) || e); skipped++; }
@@ -619,28 +659,7 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
   if (action.startsWith("cal_")) {
     try {
       const b = await getBinding(deps, user.sub);
-      let cachedFull: Any = null;
-      let cached: Any = null;      // 同一次請求內只讀一次報名資料（月曆一次可能有很多個對應活動）
-      const reg = {
-        roster: async (eventKey: string) => {
-          if (!cached) cached = await loadState(deps, false);
-          const roster = Core.buildRoster(cached, eventKey);
-          return { ok: !!roster.ok, title: roster.title || "", persons: roster.persons || [], isPels: !!roster.isPels };
-        },
-        // 家人＝社友庫裡互為寶(尊)眷的人（與 LINE 報到的同行家人同一套規則，見 familyKeys）
-        family: async (club: string, key: string, name: string) => {
-          if (!cachedFull) cachedFull = await loadState(deps, true);
-          const list: Any[] = Array.isArray(cachedFull.members[club]) ? cachedFull.members[club] : [];
-          const keys = familyKeys(list, key, name);
-          return list.filter((m) => m && m.name && keys.includes(personKey(m))).map((m) => ({ key: personKey(m), name: m.name, nickname: m.nickname || "", role: m.role || "" }));
-        },
-        members: async (club: string) => {
-          if (!cachedFull) cachedFull = await loadState(deps, true);
-          return Array.isArray(cachedFull.members[club]) ? cachedFull.members[club] : [];
-        },
-        stats: statDeps(deps),
-        self: selfDeps(deps, () => { cached = null; cachedFull = null; }),       // 寫入後，這次請求稍後再讀名單要讀新的
-      };
+      const reg = calReg(deps);
       return await calMember(action, body, deps.admin, b ? { club: b.club, key: b.key, name: b.name, nickname: b.nickname } : null, reg);
     } catch (e) { if (e instanceof CalError) fail(e.code); throw e; }
   }
