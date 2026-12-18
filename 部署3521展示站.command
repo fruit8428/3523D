@@ -3,11 +3,13 @@
 # 登入：優先用鑰匙圈裡的部署金鑰（設定Vercel部署金鑰.command）；沒有才開瀏覽器請您登入。
 cd "$(dirname "$0")" || exit 1
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+# 檢查金鑰：直接問 Vercel「這把金鑰看不看得到 3521d 這個專案」。（不能用 vercel whoami：只限單一專案的金鑰不允許查帳號名稱）
+check_token() { printf 'Authorization: Bearer %s\n' "$1" | curl -s -m 20 -o /dev/null -w '%{http_code}' -H @- "https://api.vercel.com/v9/projects/prj_acXk10PyhsOtwkJBsFPCSh7kG7S7?teamId=team_3Dp0d98EYRXw2g6HD4nKauap"; }
 pause() { echo; read -r -p "按 Enter 關閉視窗…" _; }
 echo "【1/3】確認 Vercel 登入"
 # 先用鑰匙圈裡的部署金鑰（點兩下「設定Vercel部署金鑰.command」存一次即可）；沒有或已失效才開瀏覽器登入
 TOK="$(security find-generic-password -a "$USER" -s "vercel-deploy-token-3521d" -w 2>/dev/null)"
-if [ -n "$TOK" ] && VERCEL_TOKEN="$TOK" vercel whoami >/dev/null 2>&1; then
+if [ -n "$TOK" ] && [ "$(check_token "$TOK")" = "200" ]; then
   export VERCEL_TOKEN="$TOK"; echo "使用鑰匙圈裡的部署金鑰。"
 else
   [ -n "$TOK" ] && echo "⚠️ 鑰匙圈裡的部署金鑰已經不能用（可能被刪除或過期），這次改用瀏覽器登入。之後請再點一次「設定Vercel部署金鑰.command」。"
