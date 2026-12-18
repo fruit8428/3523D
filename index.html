@@ -10442,6 +10442,9 @@
             CLUB_AUTH_FAILED: '無法確認貴社身分。貴社若還沒有設定登入密碼，請先完成首次登入設定後再試。',
             LINE_NOT_CONFIGURED: 'LINE 自助報到尚未啟用。',
             TABLE_MISSING: '雲端尚未建立 LINE 綁定資料表，請最高管理員依 README 執行 supabase/sql/line_bindings.sql。',
+            TRANSFER_NOT_FOUND: '找不到他在舊社的 LINE 綁定，可能已經解除了。請他用 LINE 重新綁定一次。',
+            TRANSFER_NOT_ALLOWED: '舊社的社友名單裡還有這個名字（或姓名不同），不能接過來。請舊社先把他從社友庫移除，或請本人在 LINE 重新綁定。',
+            NAME_TAKEN: '本社這個名字已經有另一個 LINE 帳號綁定了。',
             NETWORK: '網路連線不穩，請稍後再試。'
         };
         async function lineBindingsApi(action, extra) {
@@ -10463,7 +10466,18 @@
             if (!r.ok) { box.innerHTML = `<div class="text-sm font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">${escapeHtmlText(LINE_BIND_ERR[r.code] || '讀取失敗，請稍後再試。')}</div>`; return; }
             const list = r.bindings || [];
             const total = (clubMemberDatabase[selectedClubName] || []).length;
-            if (!list.length) { box.innerHTML = `<div class="text-sm text-slate-500 border border-dashed border-slate-300 rounded-lg px-3 py-6 text-center">本社目前還沒有社友綁定 LINE（社友庫共 ${total} 人）。</div>`; return; }
+            // 從別社轉來的社友：LINE 還綁在舊社（而且舊社社友庫已經沒有他），可以直接接到本社
+            const incoming = window.__lineIncoming = r.incoming || [];
+            const incomingHtml = incoming.map((t, i) => `
+                <div class="border border-sky-300 bg-sky-50 rounded-lg px-3 py-2 mb-1.5 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="font-bold text-sm text-slate-900">${escapeHtmlText(t.name)}${t.nickname ? `<span class="ml-1.5 font-semibold text-slate-600">${escapeHtmlText(t.nickname)}</span>` : ''}</div>
+                        <div class="text-xs text-sky-900 font-bold">🔀 他的 LINE 還綁在「${escapeHtmlText(t.fromClub)}」${t.fromNickname && t.fromNickname !== t.nickname ? `（當時的 Nick Name：${escapeHtmlText(t.fromNickname)}）` : ''}</div>
+                        <div class="text-[11px] text-slate-500 truncate">LINE 名稱：${escapeHtmlText(t.displayName || '（未提供）')}</div>
+                    </div>
+                    <button type="button" onclick="transferLineBinding(${i})" class="shrink-0 px-2.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-xs font-bold">接到本社</button>
+                </div>`).join('');
+            if (!list.length) { box.innerHTML = incomingHtml + `<div class="text-sm text-slate-500 border border-dashed border-slate-300 rounded-lg px-3 py-6 text-center">本社目前還沒有社友綁定 LINE（社友庫共 ${total} 人）。</div>`; return; }
             window.__lineBindingKeys = list.map(b => b.key);
             // 綁定的名字已經不在社友庫＝社友改過姓名或 Nick Name（或已離社）。可以手動對應到現在的名字。
             const members = clubMemberDatabase[selectedClubName] || [];
@@ -10471,7 +10485,7 @@
             const bound = new Set(list.map(b => b.key));
             const free = sortMembersForDisplay(members.filter(m => m.name && !bound.has(memberKeyOf(m))));
             window.__lineRemapFree = free.map(memberKeyOf);
-            box.innerHTML = `<div class="text-xs text-slate-500 mb-2">已綁定 <b class="text-slate-800">${list.length}</b> 人（社友庫共 ${total} 人）</div>` + list.map((b, i) => {
+            box.innerHTML = incomingHtml + `<div class="text-xs text-slate-500 mb-2">已綁定 <b class="text-slate-800">${list.length}</b> 人（社友庫共 ${total} 人）</div>` + list.map((b, i) => {
                 const lost = !inDb.has(b.key);
                 // 同姓名的排最前面（最可能是同一個人改了 Nick Name）
                 const opts = lost ? free.map((m, j) => ({ m, j })).sort((x, y) => (y.m.name === b.name) - (x.m.name === b.name)) : [];
@@ -10495,6 +10509,16 @@
                     </div>` : `<div class="mt-1 text-xs text-amber-800">社友庫裡沒有尚未綁定的名字可以對應。若他已離社，可按「解除綁定」。</div>`}
                   </div>` : ''}
                 </div>`; }).join('');
+        }
+        // 社友從別社轉來：把他留在舊社的 LINE 綁定接到本社（他不必重新綁定）
+        async function transferLineBinding(i) {
+            const t = (window.__lineIncoming || [])[i];
+            if (!t) return;
+            if (!confirm(`確定本社的「${t.nickname ? t.nickname + ' ' : ''}${t.name}」就是原本「${t.fromClub}」的那一位嗎？\n\n確定後，他的 LINE 會改綁到本社，他不需要重新綁定；他的私人行程會跟著過來，舊社的出席與報名紀錄留在舊社。\n\n請確認是同一個人（同名同姓的不同人請不要按）。`)) return;
+            const r = await lineBindingsApi('club_bind_transfer', { personKey: t.key, fromClub: t.fromClub, fromKey: t.fromKey });
+            if (!r.ok) { alert('❌ 沒有接成功：' + (LINE_BIND_ERR[r.code] || '雲端暫時無法處理，請稍後再試。')); return; }
+            showToast('已把 LINE 綁定接到本社', '🔀');
+            renderLineBindings(r);
         }
         // 把舊名字底下的 LINE 綁定與行事曆紀錄，搬到社友庫裡現在的名字（社友改名後的補救；平常編輯社友時會自動搬）
         async function remapLineMember(i) {

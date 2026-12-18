@@ -453,18 +453,58 @@ export async function handle(body: Any, deps: Deps): Promise<Any> {
   }
 
   // ---------- 執秘：查看／解除本社的 LINE 綁定（用該社的登入密碼確認，與報名系統本身的防護程度相同） ----------
-  if (action === "club_bindings" || action === "club_unbind") {
+  if (action === "club_bindings" || action === "club_unbind" || action === "club_bind_transfer") {
     const club = String(body.club || "");
     const state = await loadState(deps, true);
     checkClubPassword(deps, state, club, body.clubPassword);
+    const listOf = (c: string): Any[] => Array.isArray((state.members || {})[c]) ? state.members[c] : [];
+    const inDb = (c: string, key: string) => listOf(c).some((m: Any) => m && m.name && personKey(m) === key);
     if (action === "club_unbind") {
       const { error } = await deps.admin.from("line_bindings").delete().eq("club_name", club).eq("person_key", String(body.personKey || ""));
       if (error) dbFail(error);
     }
+    // 社友換社：把他留在舊社的 LINE 綁定接到本社（他不必重新綁定）。條件與「改名搬移」同樣保守：
+    // 本社社友庫有這個人且還沒綁定、舊綁定的姓名相同、而且舊社的社友庫已經沒有那個名字（所以不能把別社現有社友的 LINE 拉過來）。
+    if (action === "club_bind_transfer") {
+      const newKey = String(body.personKey || ""), fromClub = String(body.fromClub || ""), fromKey = String(body.fromKey || "");
+      const m = listOf(club).find((x: Any) => x && x.name && personKey(x) === newKey);
+      if (!m || !fromClub || fromClub === club) fail("BAD_REQUEST");
+      const src = await deps.admin.from("line_bindings").select("line_user_id,full_name").eq("club_name", fromClub).eq("person_key", fromKey).maybeSingle();
+      if (src.error) dbFail(src.error);
+      if (!src.data) fail("TRANSFER_NOT_FOUND");
+      if (String(src.data.full_name || "") !== String(m.name) || inDb(fromClub, fromKey)) fail("TRANSFER_NOT_ALLOWED");
+      const taken = await deps.admin.from("line_bindings").select("line_user_id").eq("club_name", club).eq("person_key", newKey).maybeSingle();
+      if (taken.error) dbFail(taken.error);
+      if (taken.data) fail("NAME_TAKEN");
+      const up = await deps.admin.from("line_bindings").update({ club_name: club, person_key: newKey, full_name: m.name, nickname: m.nickname || "" }).eq("line_user_id", src.data.line_user_id).eq("club_name", fromClub);
+      if (up.error) dbFail(up.error);
+      // 屬於他個人的東西跟著走：私人行程、手機行事曆訂閱。舊社的出席、報名等紀錄留在舊社（那是舊社的歷史）。失敗只記錄，不影響綁定
+      const pv = await deps.admin.from("calendar_events").update({ club_name: club, owner_key: newKey }).eq("layer", "private").eq("club_name", fromClub).eq("owner_key", fromKey);
+      if (pv.error) console.error("換社：私人行程沒有搬成功", pv.error.code || "");
+      const ic = await deps.admin.from("calendar_ics").update({ club_name: club, person_key: newKey }).eq("club_name", fromClub).eq("person_key", fromKey);
+      if (ic.error) console.error("換社：行事曆訂閱沒有搬成功", ic.error.code || "");
+    }
     const { data, error } = await deps.admin.from("line_bindings").select("person_key,full_name,nickname,display_name,bound_at").eq("club_name", club).order("bound_at");
     if (error) dbFail(error);
+    // 可以接過來的綁定：本社還沒綁定的社友，在別社留有「同姓名、而且那一社社友庫已經沒有他」的綁定
+    const bound = new Set((data || []).map((r: Any) => r.person_key));
+    const free = listOf(club).filter((x: Any) => x && x.name && !bound.has(personKey(x)));
+    let incoming: Any[] = [];
+    if (free.length) {
+      const o = await deps.admin.from("line_bindings").select("club_name,person_key,full_name,nickname,display_name").in("full_name", [...new Set(free.map((x: Any) => String(x.name)))]).neq("club_name", club);
+      if (o.error) console.error("讀取可接過來的綁定失敗", o.error.code || "");
+      const used = new Set<string>();
+      for (const r of (o.data || []) as Any[]) {
+        if (r.club_name === club || inDb(r.club_name, r.person_key)) continue;
+        const cands = free.filter((x: Any) => x.name === r.full_name && !used.has(personKey(x)));
+        const mm = cands.find((x: Any) => (x.nickname || "") === (r.nickname || "")) || cands[0];      // 同姓名有好幾位時，先配 Nick Name 也相同的
+        if (!mm) continue;
+        used.add(personKey(mm));
+        incoming.push({ key: personKey(mm), name: mm.name, nickname: mm.nickname || "", fromClub: r.club_name, fromKey: r.person_key, fromNickname: r.nickname || "", displayName: r.display_name || "" });
+      }
+    }
     // 不回傳 LINE 使用者代碼
-    return { ok: true, bindings: (data || []).map((r: Any) => ({ key: r.person_key, name: r.full_name, nickname: r.nickname, displayName: r.display_name || "", boundAt: r.bound_at })) };
+    return { ok: true, incoming, bindings: (data || []).map((r: Any) => ({ key: r.person_key, name: r.full_name, nickname: r.nickname, displayName: r.display_name || "", boundAt: r.bound_at })) };
   }
 
   // ---------- 執秘：社費推播（把每位社友自己的社費明細用 LINE 推給他）。開放與否沿用行事曆後台 ④-2；用社的登入密碼確認 ----------
