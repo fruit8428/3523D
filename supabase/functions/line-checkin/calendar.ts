@@ -437,6 +437,22 @@ async function govSyncSet(admin: Any, ev: Any, me: CalMe, roles: CalRoles, on: b
 
 // 這批行程裡「我參加的」：地區／社內行程中，我已被執秘正式報名（名單算法與報到、推播相同），或我按了「我要參加」。
 // 結果用來讓這些活動也出現在「私人」行事曆。報名名單每個對應活動只算一次。
+// 別分區的社慶裡，這個人「已經報名」的，或 want 指定的那一場。query＝已設好時間範圍的 calendar_events 查詢；have＝已經在清單裡的行程代號
+async function crossAnniv(admin: Any, query: () => Any, who: { club: string; key: string }, have: string[], want: string, reg: RegDeps | undefined): Promise<Any[]> {
+  const { data, error } = await query().eq("layer", "club").eq("event_kind", "anniv");
+  if (error) return [];                                    // 資料庫還沒升級（沒有 event_kind 欄位）時當作沒有
+  const out: Any[] = [];
+  for (const r of (data || []) as Any[]) {
+    if (r.event_kind !== "anniv" || r.club_name === who.club || have.includes(String(r.id))) continue;
+    let mine = String(r.id) === want;
+    if (!mine && reg && r.registration_key) {
+      const ro = await reg.roster(String(r.registration_key));
+      mine = !!ro.ok && ro.persons.some((x: Any) => x.club === who.club && x.key === who.key);
+    }
+    if (mine) out.push(r);
+  }
+  return out;
+}
 async function joinedMap(admin: Any, rows: Any[], me: CalMe, reg: RegDeps | undefined): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const shared = rows.filter((r: Any) => r.layer !== "private");
@@ -518,6 +534,8 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
       visibleHosted(admin, base, who.club, govView),
     ]);
     for (const r of [d, c, p]) if (r.error) dbFail(r.error);
+    // 別分區的社慶平常不列；但「我已經報名的」以及「從卡片連結指定要看的那一場」要看得到（才能看詳情、取消）
+    if (!govView) h.push(...await crossAnniv(admin, base, who, h.map((r: Any) => String(r.id)), String(body.ev || ""), reg));
     const replyWho = replyTarget(me, roles, gov), hostedIds = [...(c.data || []), ...h].filter((r: Any) => r.event_kind).map((r: Any) => String(r.id));
     const replies = replyWho ? await govRepliesOf(admin, replyWho.club, replyWho.key, hostedIds) : new Map<string, string>();
     const gr = (r: Any) => r.event_kind && replyWho ? { govReply: replies.get(String(r.id)) || "" } : {};
@@ -646,10 +664,11 @@ export async function handleMember(action: string, body: Any, admin: Any, me: Ca
     if (error) dbFail(error);
     // 只有「看得到的」行程才查得到：地區行程、本社的社內行程，以及同分區的社慶／聯合例會（私人行程沒有報名）
     const govSide = roles.governor || !!roles.secretary;
-    if (!ev || ev.layer === "private" || (ev.layer === "club" && ev.club_name !== me.club && !(await canSeeHosted(admin, ev, me.club, govSide)))) fail("CAL_NOT_FOUND");
+    // 社慶不限分區（2026-12-18 使用者決定：別分區的社友說得出社名就能報名；行事曆平常仍不列出）。聯合例會只限同分區
+    if (!ev || ev.layer === "private" || (ev.layer === "club" && ev.club_name !== me.club && ev.event_kind !== "anniv" && !(await canSeeHosted(admin, ev, me.club, govSide)))) fail("CAL_NOT_FOUND");
     if (ev.event_kind) {
       // 總監用「參加／不參加」回覆，不進報名表；總監秘書看得到所有社的活動，但只有同分區的才能替自己報名
-      const why = roles.governor ? "governor" : ev.club_name !== me.club && !(await divisionClubs(admin, me.club)).includes(ev.club_name) ? "division" : "";
+      const why = roles.governor ? "governor" : ev.event_kind !== "anniv" && ev.club_name !== me.club && !(await divisionClubs(admin, me.club)).includes(ev.club_name) ? "division" : "";
       const hosted = async (st: Any) => why ? { ...st, self: { allowed: false, reason: why }, gov: null } : { ...st, gov: null };
       if (action === "cal_rsvp_status") return await hosted({ ok: true, ...(await rsvpStatus(admin, ev, me, reg, body.poll !== true)) });
       if (why) fail(why === "governor" ? "CAL_GOV_USE_REPLY" : "CAL_REG_UNAVAILABLE");

@@ -1,7 +1,8 @@
 // 在官方帳號聊天室說「幫我報名松山社的社慶」→ 回一張活動卡片，卡片上有「確認報名」按鈕（使用者 2026-12-18 決定的 C 方案）。
 //
 // - 不用 AI：訊息裡有「報名」，再用活動名稱比對（規則在 parseRegisterText／matchScore）。
-// - 只找「這個人在行事曆上看得到、而且可以報名」的活動（eventsOfPerson；私人行程不算）。
+// - 先找「這個人在行事曆上看得到、而且可以報名」的活動（eventsOfPerson；私人行程不算）；找不到才找別分區的「社慶」
+//   （使用者 2026-12-18 決定：社慶不限分區，說得出社名就能報；聯合例會只限同分區）。
 // - 卡片只是提議；真的報名要本人按「確認報名」（postback）。報名走的是手機報名同一條路（cal_rsvp_status／cal_rsvp_set），
 //   所以截止、尚未開放、已繳費鎖住、PELS 只能執秘報名這些規則都相同。
 // - 帶寶尊眷、取消報名：請按「看詳情」到活動頁處理（聊天室只幫本人報名）。
@@ -100,6 +101,14 @@ async function card(e: Any, liffId: string, call: ChatCall, companion: boolean):
   return { type: "bubble", body: { type: "box", layout: "vertical", contents: lines }, footer: { type: "box", layout: "vertical", spacing: "sm", contents: btns } };
 }
 
+// 別社主辦、而且這個人在行事曆上看不到的社慶（未取消、還沒結束）
+async function otherAnniv(admin: Any, have: string[], now: number): Promise<Any[]> {
+  const { data, error } = await admin.from("calendar_events").select("*").eq("layer", "club").eq("event_kind", "anniv").neq("status", "cancelled")
+    .gte("end_at", new Date(now).toISOString()).lte("start_at", new Date(now + RANGE_DAYS * DAY).toISOString()).order("start_at").limit(300);
+  if (error) return [];
+  return ((data || []) as Any[]).filter((e) => e.event_kind === "anniv" && canRegister(e) && !have.includes(String(e.id)));
+}
+
 const bindText = (liffId: string) => [{ type: "text", text: `您好！要在這裡報名活動，請先綁定扶輪身分（只要一次）：\nhttps://liff.line.me/${liffId}\n\n綁定後再傳一次，例如「幫我報名○○社社慶」。` }];
 
 // 「幫我報名○○」的回覆。me＝綁定的社友（沒綁定＝null）
@@ -109,16 +118,22 @@ export async function registerReply(o: { admin: Any; me: ChatMe | null; query: s
   const all = (await eventsOfPerson(o.admin, o.me.club, o.me.key, now, now + RANGE_DAYS * DAY)).filter(canRegister)
     .filter((e: Any) => Date.parse(e.end_at) >= now).sort((a: Any, b: Any) => Date.parse(a.start_at) - Date.parse(b.start_at));
   const calUri = `https://liff.line.me/${o.liffId}?p=calendar`;
-  if (!all.length) return [{ type: "text", text: `目前行事曆上沒有可以報名的活動。\n開啟行事曆：${calUri}` }];
+  if (!all.length && !o.query) return [{ type: "text", text: `目前行事曆上沒有可以報名的活動。\n開啟行事曆：${calUri}` }];
   let picked: Any[] = [], head = "";
+  const pick = (list: Any[]): Any[] => {
+    const scored = list.map((e: Any) => ({ e, s: Math.max(matchScore(o.query, e.title), matchScore(o.query, `${e.club_name || ""}${HOSTED_NAME[e.event_kind] || ""}`)) }));
+    const best = Math.max(0, ...scored.map((x: Any) => x.s));
+    return best >= 0.7 ? scored.filter((x: Any) => x.s >= (best >= 1 ? 1 : 0.7)).map((x: Any) => x.e) : [];
+  };
   if (o.query) {
-    const scored = all.map((e: Any) => ({ e, s: Math.max(matchScore(o.query, e.title), matchScore(o.query, `${e.club_name || ""}${HOSTED_NAME[e.event_kind] || ""}`)) }));
-    const best = Math.max(...scored.map((x: Any) => x.s));
-    if (best >= 0.7) picked = scored.filter((x: Any) => x.s >= (best >= 1 ? 1 : 0.7)).map((x: Any) => x.e);
-    if (!picked.length) head = `找不到您說的活動。以下是近期可以報名的活動，請直接選；別分區或其他社的活動，請洽貴社執秘。`;
+    picked = pick(all);
+    // 自己看得到的活動裡沒有 → 再找別分區的「社慶」（要說得出社名才對得到；聯合例會只限同分區，不找）
+    if (!picked.length) picked = pick(await otherAnniv(o.admin, all.map((e: Any) => String(e.id)), now));
+    if (!picked.length) head = `找不到您說的活動。以下是近期可以報名的活動，請直接選；要報名別社的社慶，請說出社名（例如「幫我報名○○社社慶」）。`;
     else if (picked.length > 1) head = `找到 ${picked.length} 個活動，請選您要報名的那一個：`;
   } else head = "以下是近期可以報名的活動：";
   if (!picked.length) picked = all;
+  if (!picked.length) return [{ type: "text", text: `找不到您說的活動，目前行事曆上也沒有可以報名的活動。\n開啟行事曆：${calUri}` }];
   const more = picked.length > MAX_CARDS;
   picked = picked.slice(0, MAX_CARDS);
   const bubbles: Any[] = [];

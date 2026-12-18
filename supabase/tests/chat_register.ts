@@ -69,8 +69,13 @@ const golf = await R("高爾夫");
 ok("運動賽事：兩顆按鈕（報名參賽／報名只用餐）＋費用", golf[0].contents.footer.contents.slice(0, 2).map((x: any) => x.action.data).join() === "reg:g1:c,reg:g1:m" && J(golf).includes("參賽 NT$ 1,200／只用餐 NT$ 1,000"), golf);
 const many = await R("社慶");
 ok("關鍵字對到多個：先說明再列卡片；別分區（陽明社）的不列", many.length === 2 && many[0].text.includes("找到 2 個活動") && many[1].contents.type === "carousel" && many[1].contents.contents.length === 2 && !J(many).includes("陽明社"), many);
-const none = await R("陽明社社慶");
-ok("看不到的活動（別分區）：說明找不到，改列近期可報名的；不含私人、不用報名、已結束的", none[0].text.includes("找不到") && none[0].text.includes("洽貴社執秘") && ["松山社社慶", "民生社例會", "地區高爾夫球聯誼賽"].every((t) => J(none).includes(t)) && !["陽明社", "私人報名提醒", "不用報名的公告", "已經結束的活動"].some((t) => J(none).includes(t)), none);
+ST.a3 = { linked: true, mine: null, myGuests: [], self: { allowed: true, sports: false, fees: { meal: 1800 } } };
+const cross = await R("陽明社社慶");
+ok("別分區的社慶：說得出社名就找得到，回那一張卡片，有確認報名按鈕（2026-12-18 使用者決定）", cross.length === 1 && J(cross).includes("陽明社社慶（2026-27）") && J(cross).includes("餐費每人 NT$ 1,800") && cross[0].contents.footer.contents[0].action.data === "reg:a3", cross);
+T.calendar_events.push(ev({ id: "j9", layer: "club", club_name: "陽明社", event_kind: "joint", title: "第二分區聯合例會（陽明主辦 2026-27）", registration_key: "anv::第二分區聯合例會（陽明主辦 2026-27）", start_at: "2027-01-20T10:00:00.000Z", end_at: "2027-01-20T13:00:00.000Z" }),
+  ev({ id: "a8", layer: "club", club_name: "陽明社", event_kind: "anniv", status: "cancelled", title: "天母社社慶（2026-27）", registration_key: "anv::天母社社慶（2026-27）", start_at: "2027-01-22T10:00:00.000Z", end_at: "2027-01-22T13:00:00.000Z" }));
+const none = await R("第二分區聯合例會");
+ok("別分區的聯合例會、已取消的別社社慶：找不到，改列近期可報名的；不含私人、不用報名、已結束、別分區的", none[0].text.includes("找不到") && none[0].text.includes("請說出社名") && (await R("天母社社慶"))[0].text.includes("找不到") && ["松山社社慶", "民生社例會", "地區高爾夫球聯誼賽"].every((t) => J(none).includes(t)) && !["陽明", "私人報名提醒", "不用報名的公告", "已經結束的活動"].some((t) => J(none).includes(t)), none);
 const all = await R("");
 ok("只說「報名」：列出近期可報名的活動，依日期排序", all[0].text.includes("近期可以報名") && all[1].contents.contents.map((x: any) => x.footer.contents.at(-1).action.uri.split("ev=")[1].slice(0, 2)).join() === "m1,a1,a2,g1", all);
 ok("提到要帶人：卡片提醒只幫本人報名", J(await R("松山社社慶", true)).includes("只幫您本人報名"));

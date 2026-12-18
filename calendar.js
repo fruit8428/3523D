@@ -161,7 +161,7 @@ async function calendarStart() {
 async function calOpenDeep(id, day) {
     if (!calEvents.some(x => x.id === id)) {
         const base = /^\d{4}-\d{2}-\d{2}$/.test(day) ? dayStartMs(day) : todayStartMs();
-        const r = await api('cal_list', calGovArg({ from: new Date(base - 86400e3).toISOString(), to: new Date(base + 2 * 86400e3).toISOString() }));
+        const r = await api('cal_list', calGovArg({ from: new Date(base - 86400e3).toISOString(), to: new Date(base + 2 * 86400e3).toISOString(), ev: id }));      // ev＝從卡片連結指定要看的那一場（別分區的社慶平常不列）
         if (r.ok) (r.events || []).forEach(e => { if (!calEvents.some(x => x.id === e.id)) calEvents.push(e); });
     }
     if (calEvents.some(x => x.id === id)) calOpenDetail(id);

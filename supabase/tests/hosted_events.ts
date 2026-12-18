@@ -140,4 +140,20 @@ await handleDesk("cal_desk_sync", { club: "乙扶輪社", clubPassword: "pw", ke
 ok("指派後：原本在地區的那筆移到主辦社名下", T.calendar_events.find((e) => e.id === "old")!.layer === "club" && T.calendar_events.find((e) => e.id === "old")!.club_name === "乙扶輪社" && T.calendar_events.filter((e) => e.title === "舊社慶").length === 1);
 ok("舊社慶也出現在主辦社的清單，可以補資料", (await desk("hosted_list", "乙扶輪社")).events.some((e: any) => e.legacy && e.name === "舊社慶"));
 ok("一般地區活動照舊放在地區", (await handleDesk("cal_desk_sync", { adminPassword: "admin", key: "sports::高球賽", date: DAY }, ctx)).event.layer === "district");
+
+// ---------- 別分區的社慶（2026-12-18 使用者決定：行事曆平常不列，但說得出社名就能報名；聯合例會仍只限同分區） ----------
+const av = await desk("hosted_save", "甲扶輪社", { event: { ...base, kind: "anniv", date: "2027-06-06", deadline: "", fee: 1200, open: true, pay } });
+const avRow = () => T.calendar_events.find((e) => e.registration_key === av.key)!;
+const r2 = { from: "2027-06-06T00:00:00Z", to: "2027-06-06T23:00:00Z" };
+const has = async (m: any, x: any = {}) => (await handleMember("cal_list", { ...r2, ...x }, db, m, reg)).events.find((e: any) => e.registrationKey === av.key);
+ok("別分區社友：行事曆平常不列出別分區的社慶", avRow().event_kind === "anniv" && !(await has(D)) && !!(await has(B)));
+ok("別分區社友：從卡片連結指定那一場（ev）才看得到", (await has(D, { ev: avRow().id }))?.club === "甲扶輪社" && !(await has(D, { ev: "不存在" })));
+ok("別分區社友：指定聯合例會也看不到", !(await handleMember("cal_list", { ...range, ev: row().id }, db, D, reg)).events.some((e: any) => e.registrationKey === j.key));
+const st2 = await handleMember("cal_rsvp_status", { id: avRow().id }, db, D, reg);
+ok("別分區社友：社慶可以報名，不再標示「限同分區」", st2.self.allowed === true && st2.self.reason !== "division");
+ok("別分區社友報名：記在自己社，餐費照主辦社設定", (await handleMember("cal_rsvp_set", { id: avRow().id, join: true }, db, D, reg)).mine === "registered" && main.registrationOrders[av.name].some((o: any) => o.clubName === "丁扶輪社" && o.grandTotal === 1200));
+ok("報名之後：行事曆看得到這一場，標示已報名（才能看詳情、取消）", (await has(D))?.joined === "registered" && !(await has(C)));
+ok("主辦社的收款清單看得到別分區的社", (await desk("hosted_list", "甲扶輪社")).events.find((e: any) => e.key === av.key).clubs.some((c: any) => c.club === "丁扶輪社" && c.amount === 1200));
+ok("可以自己取消；取消後行事曆不再列出", (await handleMember("cal_rsvp_set", { id: avRow().id, join: false }, db, D, reg)).mine !== "registered" && !(await has(D)));
+ok("別分區的聯合例會仍然不能報名", await code(handleMember("cal_rsvp_set", { id: row().id, join: true }, db, D, reg)) === "CAL_NOT_FOUND");
 console.log(`共 ${n} 項`);
