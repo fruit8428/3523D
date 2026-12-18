@@ -276,10 +276,10 @@ bucket 不存在或 policy 未開時上傳會失敗，`describeEventDMError()` �
 - **按鈕**：`#mcScriptBtn`（社刊按鈕後面），`mcsRefreshButton()` 由 `updateRolePermissionsUI()` 呼叫、同一社 5 分鐘只問一次。iPad 的 Safari 只允許「按下去的那一刻」開新分頁，所以 `openMcScript()` 先開空白分頁佔位、拿到入場券再導過去；連空白分頁都被擋時改顯示一顆連結（`mcsShowLink`）讓使用者自己點。**不要改成 `await` 之後才 `window.open`。**
 - 新增地區時：司儀稿專案的 `lib/district.ts` 要加上那個地區的雲端小程式網址（它只認寫死在裡面的地區）。
 
-### 社慶、分區聯合例會（2026-12-17，規格 `社慶與圖文選單.md`；目前只有 3521 開啟）
+### 社慶、分區聯合例會（2026-12-17，規格 `社慶與圖文選單.md`；3521、3523 都已開啟，3523 於 2026-12-18 上線）
 
 兩者都是「社慶」大類（**以名稱含「社慶」判斷，不可用固定 id**）底下的子活動，由主辦社執秘自己建立；主辦社自動成為該子活動的主委社。
-- **開關**：地區設定檔 `hostedEnabled`（畫面）。雲端沒有開關，但要先執行 `supabase/sql/hosted_events.sql` 再部署小程式。**3523 尚未執行 SQL、未開啟，上線前要先問使用者。**
+- **開關**：地區設定檔 `hostedEnabled`（畫面）。雲端沒有開關，但要先執行 `supabase/sql/hosted_events.sql` 再部署小程式。其他地區要啟用時也是先 SQL、再小程式、最後才開設定檔。
 - **規則只有一份**：`checkin-core.js` 的 `hostedInfo(state, key)`（不是這兩種活動回 null；沒有 `hostedEvents` 設定的舊社慶＝`legacy`，視為已開放、主辦社取 `eventChairs`）。網頁用 `currentHosted()`／`hostedInfoOf(key)`（`hostedEnabled` 沒開一律 null）。
 - **資料**：`chairConfig.hostedEvents[key]＝{kind:'anniv'|'joint', host, open, status, pay}`；日期、截止、餐費、花款沿用 `eventDates`／`regDeadlines`／`subEventFees.feeAnnivMeal`／`feeFlower`。地點、聯絡人等只存在行事曆那一列（`app_storage` 公開可讀）。行事曆只存一筆：`layer='club'`、`club_name`＝主辦社、`event_kind`＝anniv／joint。總監回覆在 `calendar_gov_replies`（不進報名表、不計費）。
 - **寫入**一律走資料庫函式 `hosted_event_save`／`_delete`／`_paid`（鎖列、只改那一塊、改費用時順便重算已送出的報名表，算法要與 `recalcSubmittedOrdersForCurrentEvent` 一致）。前端 `hosted-events.js`（全域 `he*`）不呼叫 `saveToStorage()`；後台原本的活動設定對這些活動唯讀（`saveChairSettings`／`liveUpdateChairFee` 直接返回），避免兩處互蓋。
